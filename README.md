@@ -129,12 +129,22 @@ writes:
 
 ### Awards worth arguing about
 
-Each quarter and year, [`utils/awards.py`](utils/awards.py) computes the best average,
-most crowns, most uncontended crowns, best single solve, hardest puzzle of the period —
-and an overall **champion**. The champion isn't just the best average: five components
-are min-max normalised to 0–100 across the qualifying field, then weighted (average
-40%, crowns 25%, uncontended 15%, best solve 10%, games played 10%). Attendance floors
-keep a player who showed up twice from winning on a fluke.
+Each quarter and year, [`utils/awards.py`](utils/awards.py) computes ten awards and
+posts them automatically: best average, most uncontended crowns, the standout solve,
+one-guess solves, the most consistent scorer, most improved, longest streak, best month,
+the group's hardest puzzle — and an overall **champion**.
+
+The champion isn't just the best average. Five components are min-max normalised to
+0–100 across the qualifying field, then weighted: average 40%, crowns 25%, uncontended
+15%, best solve 10%, games played 10% (`CHAMPION_WEIGHTS` in [`config.py`](config.py)).
+An attendance floor keeps someone who showed up twice from winning on a fluke — in the
+quarter below it excluded the best raw average in the group, who played 39 days of 91.
+
+<p align="center">
+  <img src="docs/awards.png" alt="Quarterly awards embed" width="600">
+</p>
+
+<p align="center"><i><code>/quarterly_champions</code> — Q3 2026, computed and posted the moment the quarter rolled over</i></p>
 
 The ▲▼ arrows on `/leaderboard` come from `leaderboard_snapshots`, a per-puzzle
 rank snapshot written as each day is processed.
