@@ -7,7 +7,7 @@
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![discord.py](https://img.shields.io/badge/discord.py-2.x-5865F2?logo=discord&logoColor=white)](https://discordpy.readthedocs.io/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![AWS](https://img.shields.io/badge/AWS-EC2%20·%20RDS%20·%20Secrets%20Manager-232F3E?logo=amazonaws&logoColor=white)](https://aws.amazon.com/)
+[![AWS](https://img.shields.io/badge/AWS-EC2%20·%20S3%20·%20Secrets%20Manager-232F3E?logo=amazonaws&logoColor=white)](https://aws.amazon.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 </div>
@@ -22,7 +22,7 @@ all without anyone typing a score twice.
 Scores arrive three ways: the official Wordle app's `/share`, its daily results
 summary, or a plain `Wordle 1418 3/6` message. The bot parses all three, resolves
 mentions and display names to real Discord users, and stores everything in PostgreSQL
-on AWS RDS.
+17 on AWS.
 
 <p align="center">
   <img src="docs/leaderboard.png" alt="The /leaderboard embed" width="380">
@@ -165,19 +165,23 @@ flowchart LR
   end
 
   subgraph AWS["AWS · eu-central-1 · VPC"]
-    EC2["EC2 · systemd service<br/>discord.py + asyncpg"]
-    RDS[("RDS PostgreSQL 17<br/>private subnet")]
+    subgraph EC2["EC2 · systemd"]
+      BOT["wordle-bot<br/>discord.py + asyncpg"]
+      PG[("PostgreSQL 17<br/>localhost only")]
+    end
     SM[Secrets Manager]
+    S3[(S3 nightly backups)]
     CW[CloudWatch Logs & Alarms]
     SNS[SNS alerts]
   end
 
-  U -->|scores, slash commands| EC2
-  W -->|/share, daily summary| EC2
-  EC2 -->|asyncpg over SSL| RDS
-  EC2 -->|DB credentials at boot| SM
+  U -->|scores, slash commands| BOT
+  W -->|/share, daily summary| BOT
+  BOT -->|asyncpg over SSL| PG
+  BOT -->|DB credentials per connection| SM
+  PG -->|pg_dump| S3
   EC2 --> CW --> SNS
-  EC2 -->|embeds, charts| U
+  BOT -->|embeds, charts| U
 ```
 
 ```
@@ -196,7 +200,7 @@ utils/
   user_resolver.py      names and mentions to Discord users
   admin_helpers.py      void SQL, puzzle-number arithmetic
 db/pool.py              asyncpg pool over SSL
-aws/secrets.py          RDS credentials from Secrets Manager
+aws/secrets.py          DB credentials from Secrets Manager
 ```
 
 ## Data model
@@ -226,11 +230,12 @@ shared `NOT_VOIDED_SQL` fragment, so a new board can't accidentally forget eithe
 | Concern | Service | Why |
 |---|---|---|
 | Compute | EC2 `t3.micro`, Amazon Linux | Long-lived gateway connection, cheap to run 24/7 |
-| Database | RDS PostgreSQL 17 | Managed backups, private subnet, SSL-only |
+| Database | PostgreSQL 17 on the instance | Bound to localhost, SSL-only, SCRAM auth |
+| Backups | S3 | Nightly `pg_dump`, private bucket, 14-day retention |
 | Secrets | Secrets Manager | No credentials in code, on disk or in env files |
 | Identity | IAM role + instance profile | Instance fetches its own secrets; no static keys |
-| Network | VPC + security groups | RDS reachable only from the bot's security group |
-| Observability | CloudWatch + SNS | Log shipping, 7 alarms including a liveness check, email alerts |
+| Network | VPC + security groups | Only SSH from an allow-list is open; the database has no network listener |
+| Observability | CloudWatch + SNS | Log shipping, disk metrics, alarms including a liveness check, email alerts |
 
 <details>
 <summary><b>How each piece is wired</b></summary>
@@ -240,26 +245,30 @@ failure. A PID check at startup ([`bot.py`](bot.py)) refuses to boot a second in
 which matters because two gateway connections would double-process every message.
 stdout is appended to `/var/log/wordle-bot/bot.log` and shipped to CloudWatch Logs.
 
-**RDS** — PostgreSQL 17 in a private subnet with no public endpoint. The bot connects
-with `ssl="require"` through an `asyncpg` pool of 1–5 connections
+**PostgreSQL** — version 17, listening on `localhost` only with SCRAM authentication and
+TLS. The bot connects with `ssl="require"` through an `asyncpg` pool of 1–5 connections
 ([`db/pool.py`](db/pool.py)), created once in `setup_hook` and shared by every cog.
 
-**Secrets Manager** — the database username and password are fetched at boot with
-`boto3` using the EC2 instance role ([`aws/secrets.py`](aws/secrets.py)). Nothing
-sensitive lives in `.env` beyond the Discord token and the secret's ARN, and rotating
-the password needs no redeploy.
+**S3 backups** — a systemd timer runs `pg_dump` every night and uploads the archive to a
+private bucket that expires objects after 14 days.
 
-**IAM** — the instance role carries only what the bot uses: read access to its one
-secret, and CloudWatch log/metric writes.
+**Secrets Manager** — the database username and password are fetched with `boto3`
+using the EC2 instance role ([`aws/secrets.py`](aws/secrets.py)), re-read for every
+new connection. Nothing sensitive lives in `.env` beyond the Discord token and the
+secret's ARN, and rotating the password needs no redeploy.
 
-**VPC** — the RDS security group accepts `5432` from the bot's security group alone,
-so the database is unreachable from the internet even with valid credentials.
+**IAM** — the instance role carries only what the bot uses: read access to its own
+secret, write-only access to the backup bucket, and CloudWatch log/metric writes.
 
-**CloudWatch + SNS** — logs stream to `/wordle-bot/application`. Seven alarms publish
-to an SNS topic that emails the admin: EC2 CPU, EC2 status checks (wired to instance
-auto-recovery), RDS CPU, RDS connection count, RDS free storage — and a liveness alarm
-built on the bot's own 5-minute heartbeat log line, so a silently hung process pages
-someone instead of going unnoticed.
+**VPC** — the security group opens nothing but SSH from an allow-list. The database
+has no network listener at all, so it is unreachable from outside the instance even
+with valid credentials.
+
+**CloudWatch + SNS** — logs stream to `/wordle-bot/application`. Alarms publish to an
+SNS topic that emails the admin: EC2 CPU, EC2 status checks (wired to instance
+auto-recovery), root disk usage — and a liveness alarm built on the bot's own 5-minute
+heartbeat, which runs `SELECT 1` first, so a silently hung process or an unreachable
+database pages someone instead of going unnoticed.
 
 </details>
 
@@ -274,7 +283,7 @@ Create a `.env` with:
 ```ini
 DISCORD_BOT_TOKEN=...      # bot token
 RDS_SECRET_ARN=...         # Secrets Manager ARN holding the DB credentials
-RDS_HOST=...               # RDS endpoint
+RDS_HOST=...               # PostgreSQL host
 # optional: AWS_REGION, RDS_DBNAME, RDS_PORT, WORDLE_TZ,
 #           CURRENT_ERA_START_WORDLE, MONTHLY_MIN_GAMES, TESTING_MODE
 ```
