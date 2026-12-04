@@ -10,7 +10,7 @@ from utils.awards import COMPACT_FIELDS, SPACER, award_embed, award_tally, perio
 MAX_EMBEDS = 10
 MAX_CHARS = 6000
 
-WORDLE_LABEL = re.compile(r"Wordle #\d+(?: · \|\|[A-Z]+\|\|)?")
+WORDLE_LABEL = re.compile(r"Wordle #\d+(?: · [A-Z]+)?")
 
 
 def chunk_embeds(embeds):

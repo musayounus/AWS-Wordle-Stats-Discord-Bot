@@ -587,9 +587,9 @@ async def fetch_answer(wordle_number):
 
 
 def wordle_label(wordle_number, answer=None):
-    """`Wordle #1888 · ||MURKY||`, spoilered, or just the number without a word."""
+    """`Wordle #1888 · MURKY`, or just the number when the word is unknown."""
     base = f"Wordle #{wordle_number}"
-    return f"{base} · ||{answer}||" if answer else base
+    return f"{base} · {answer}" if answer else base
 
 
 async def record_awards(conn, period_type, year, period, awards):

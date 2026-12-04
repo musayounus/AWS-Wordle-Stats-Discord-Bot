@@ -61,7 +61,7 @@ def test_tally_counts_aces_and_skips_hardest():
         _row("champion", 1, "x", period=4),
         _row("champion", 2, "x", period_type="year", period=0),
         _row("aces", None, "<@1>, <@3>"),
-        _row("hardest", None, "Wordle #1888 · ||MURKY|| (2026-08-20)"),
+        _row("hardest", None, "Wordle #1888 · MURKY (2026-08-20)"),
     ]
     t = award_tally(rows)
     assert t["champion"] == {1: ["Q3 2026", "Q4 2026"], 2: ["2026"]}
@@ -85,7 +85,7 @@ def test_embed_fields_are_spaced_and_unknown_categories_show():
 
 def test_wordle_label():
     from utils.awards import wordle_label
-    assert wordle_label(1888, "MURKY") == "Wordle #1888 · ||MURKY||"
+    assert wordle_label(1888, "MURKY") == "Wordle #1888 · MURKY"
     assert wordle_label(1888) == "Wordle #1888"
 
 
