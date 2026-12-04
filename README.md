@@ -59,6 +59,8 @@ mentions and display names to real Discord users, and stores everything in Postg
 | `/distribution` | Solve distribution chart, server-wide or for one player |
 | `/monthly_champions` | The 1st-place finisher of every past month |
 | `/quarterly_champions` · `/yearly_champions` | Award winners per quarter and per year |
+| `/award_history` | Every award with all its past winners and win counts |
+| `/award_winners` | Players ranked by total awards won |
 | `/voided_wordles` · `/voided_user_wordles` | Which days don't count, and for whom |
 | `/help` · `/banned_users` | Command reference · current exclusions |
 

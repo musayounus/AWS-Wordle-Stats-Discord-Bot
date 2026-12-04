@@ -19,20 +19,22 @@ voided wordles, matching the rest of the leaderboards.
 """
 import datetime
 import math
+import re
 
+import aiohttp
 import discord
 
 import config
-from utils.admin_helpers import NOT_VOIDED_SQL
+from utils.admin_helpers import NOT_VOIDED_SQL, wordle_date_for_number
 from utils.leaderboard import FAIL_PENALTY
 from utils.range_filters import quarter_bounds, quarter_of
 
 # The single source of truth for award categories: order, emoji and labels.
 #
 # Three label columns, because the two surfaces have different room. The
-# announcement embed covers one period and can spell it out; /quarterly_champions
-# and /yearly_champions list up to 25 periods in one embed and need the compact
-# form. Anything iterating awards should walk this table rather than keep its own
+# announcement embed (also used by /quarterly_champions and /yearly_champions)
+# covers one period and can spell it out; /award_history and /award_winners pack
+# every period into one embed and need the compact form. Anything iterating awards should walk this table rather than keep its own
 # list, or a new award silently goes missing from one of the two.
 #
 #      category, emoji, quarter label, year label, compact label
@@ -548,15 +550,46 @@ async def compute_awards(conn, start, end, min_games):
 
     hard = await hardest_wordle(conn, start, end)
     if hard is not None:
+        answer = await fetch_answer(hard["wordle_number"])
         awards["hardest"] = {
             "user_id": None, "username": None,
             "metric": hard["metric"], "games_played": hard["players"],
-            "detail": (f"Wordle #{hard['wordle_number']} ({hard['date']}) — the group "
+            "detail": (f"{wordle_label(hard['wordle_number'], answer)} "
+                       f"({hard['date']}) — the group "
                        f"averaged {hard['metric']} with {hard['fails']} fails "
                        f"across {hard['players']} players"),
         }
 
     return awards
+
+
+async def fetch_answer(wordle_number):
+    """The day's answer from the NYT's public Wordle feed, or None.
+
+    Only decoration for the Hardest Wordle award, so any failure (network,
+    timeout, unexpected payload) quietly falls back to no word.
+    """
+    day = wordle_date_for_number(wordle_number)
+    url = f"https://www.nytimes.com/svc/wordle/v2/{day.isoformat()}.json"
+    try:
+        timeout = aiohttp.ClientTimeout(total=5)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(url) as resp:
+                if resp.status != 200:
+                    return None
+                data = await resp.json(content_type=None)
+        if data.get("days_since_launch") != wordle_number:
+            return None
+        word = data.get("solution")
+        return word.upper() if isinstance(word, str) and word.isalpha() else None
+    except Exception:
+        return None
+
+
+def wordle_label(wordle_number, answer=None):
+    """`Wordle #1888 · ||MURKY||`, spoilered, or just the number without a word."""
+    base = f"Wordle #{wordle_number}"
+    return f"{base} · ||{answer}||" if answer else base
 
 
 async def record_awards(conn, period_type, year, period, awards):
@@ -582,6 +615,11 @@ def period_label(period_type, year, period):
     return f"Q{period} {year}" if period_type == "quarter" else str(year)
 
 
+# A trailing blank line on every field. Discord stacks non-inline fields with
+# almost no gap, which read as one cluttered block.
+SPACER = "\n​"
+
+
 def award_embed(period_type, year, period, awards):
     """One embed carrying every award won. Returns None if nothing qualified."""
     if not awards:
@@ -598,7 +636,7 @@ def award_embed(period_type, year, period, awards):
             continue
         name = quarter_name if period_type == "quarter" else year_name
         if category == "champion":
-            value = (f"<@{a['user_id']}> — **{a['metric']}/100**\n"
+            value = (f"<@{a['user_id']}> — **{round(float(a['metric']), 1)}/100**\n"
                      f"{a['detail'].split('—', 1)[1].strip()}")
         elif category == "average":
             value = (f"<@{a['user_id']}> — **{a['metric']}** "
@@ -628,5 +666,34 @@ def award_embed(period_type, year, period, awards):
             value = a["detail"]
         else:
             value = f"<@{a['user_id']}> — {a['detail']}"
-        embed.add_field(name=f"{emoji} {name}", value=value, inline=False)
+        embed.add_field(name=f"{emoji} {name}", value=value + SPACER, inline=False)
+    # Stored categories FIELDS no longer lists (a retired award) still show,
+    # rather than silently vanishing from the history.
+    known = {f[0] for f in FIELDS}
+    for category, a in awards.items():
+        if category not in known:
+            embed.add_field(name=f"• {category.replace('_', ' ').title()}",
+                            value=a["detail"] + SPACER, inline=False)
     return embed
+
+
+MENTION = re.compile(r"<@(\d+)>")
+
+
+def award_tally(rows):
+    """{category: {user_id: [period labels]}} across every stored award row.
+
+    Rows need period_type, year, period, category, user_id, detail. Aces is a
+    roll-call, so every mentioned player is credited. Hardest describes a day,
+    not a player, so it is left out.
+    """
+    tally = {}
+    for r in rows:
+        if r["category"] == "hardest":
+            continue
+        label = period_label(r["period_type"], r["year"], r["period"])
+        winners = ([int(m) for m in MENTION.findall(r["detail"] or "")]
+                   if r["user_id"] is None else [r["user_id"]])
+        for uid in winners:
+            tally.setdefault(r["category"], {}).setdefault(uid, []).append(label)
+    return tally
