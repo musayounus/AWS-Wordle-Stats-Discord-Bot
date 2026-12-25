@@ -1,0 +1,13 @@
+# /etc/logrotate.d/wordle-bot: keep 30 days, as the privacy policy promises.
+# copytruncate, because systemd holds the file open for appending.
+/var/log/wordle-bot/bot.log {
+    su root root
+    daily
+    rotate 30
+    maxage 30
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}
