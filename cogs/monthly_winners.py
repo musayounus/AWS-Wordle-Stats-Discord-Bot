@@ -3,13 +3,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.admin_helpers import wordle_date_for_number
+from utils.guild_context import current
 from utils.range_filters import ERA_CHOICES
-
-# Era boundary for monthly_winners: rows from May 2026 onward = current era,
-# anything before = legacy. Keyed on (year, month) since the table doesn't
-# carry wordle_number.
-ERA_BOUNDARY_YEAR = 2026
-ERA_BOUNDARY_MONTH = 5
 
 
 class MonthlyWinnersCog(commands.Cog):
@@ -23,7 +19,7 @@ class MonthlyWinnersCog(commands.Cog):
         description="Show the 1st-place winner of each past month",
     )
     @app_commands.describe(
-        era="current (May 2026 onward, default), legacy (before May 2026) or combined (both)",
+        era="current (default), legacy (before this server's current era) or combined",
     )
     @app_commands.choices(era=ERA_CHOICES)
     async def monthly_winners(
@@ -33,8 +29,12 @@ class MonthlyWinnersCog(commands.Cog):
     ):
         await interaction.response.defer(thinking=True)
         era_value = era.value if era else "current"
+        # The table is keyed on (year, month) and carries no wordle number, so the
+        # era boundary is the month the server's current era began.
+        began = wordle_date_for_number(current().era_start_wordle)
+        boundary = f"({began.year}, {began.month})"
         if era_value == "legacy":
-            era_clause = f"WHERE (year, month) < ({ERA_BOUNDARY_YEAR}, {ERA_BOUNDARY_MONTH})"
+            era_clause = f"WHERE (year, month) < {boundary}"
             empty_msg = "📅 No legacy monthly winners recorded."
             title_suffix = " — Legacy"
         elif era_value == "combined":
@@ -42,9 +42,9 @@ class MonthlyWinnersCog(commands.Cog):
             empty_msg = "📅 No monthly winners recorded."
             title_suffix = " — Combined Eras"
         else:
-            era_clause = f"WHERE (year, month) >= ({ERA_BOUNDARY_YEAR}, {ERA_BOUNDARY_MONTH})"
+            era_clause = f"WHERE (year, month) >= {boundary}"
             empty_msg = (
-                "📅 No monthly winners recorded yet — first one lands at the start of June 2026."
+                "📅 No monthly winners recorded yet — the first lands at the start of next month."
             )
             title_suffix = ""
 

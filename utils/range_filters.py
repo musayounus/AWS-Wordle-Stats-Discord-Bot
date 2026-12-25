@@ -5,6 +5,7 @@ from discord import app_commands
 
 import config
 from utils.admin_helpers import wordle_date_for_number, wordle_today
+from utils.guild_context import current as current_guild
 
 MONTH_CHOICES = [
     app_commands.Choice(name=calendar.month_name[m], value=m) for m in range(1, 13)
@@ -91,11 +92,11 @@ def current_season(today: datetime.date = None):
 def build_era_filter(era="current", column="s.wordle_number"):
     """Return (sql_fragment, title_suffix) for the given era.
 
-    current  → wordle_number >= CURRENT_ERA_START_WORDLE (no title annotation)
-    legacy   → wordle_number <  CURRENT_ERA_START_WORDLE (title suffix "Legacy")
+    current  → wordle_number >= the server's era start (no title annotation)
+    legacy   → wordle_number <  the server's era start (title suffix "Legacy")
     combined → no era predicate at all, so both eras count together
     """
-    cutoff = int(config.CURRENT_ERA_START_WORDLE)
+    cutoff = int(current_guild().era_start_wordle)
     if era == "legacy":
         return f"AND {column} < {cutoff}", "Legacy"
     if era == "combined":
@@ -142,9 +143,9 @@ def build_window_filter(season="current", year=None, month=None, quarter=None,
     `month` is ignored when `quarter` is given — quarter is the coarser window
     and wins outright.
 
-    The era rule is equally load-bearing. Legacy means wordle_number below
-    CURRENT_ERA_START_WORDLE, i.e. #1777 = 2026-05-01 and earlier, while the
-    first season is Q4 2026. Those predicates are disjoint, so applying the
+    The era rule is equally load-bearing. A server's legacy era can lie wholly
+    before the season in progress (the original server's ends at #1777, on
+    2026-05-01, while the first season is Q4 2026). Those predicates are disjoint, so applying the
     season default to a legacy request returns nothing at all. The same skip
     suits era=combined, whose whole point is the full history rather than one
     quarter of it. An explicit year/month/quarter still works with either.

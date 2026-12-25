@@ -8,7 +8,7 @@ import datetime
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-import config
+from utils.guild_context import current
 
 
 WORDLE_START = datetime.date(2021, 6, 19)
@@ -27,16 +27,16 @@ NOT_VOIDED_SQL = (
 
 
 def wordle_today() -> datetime.date:
-    """Today's date in WORDLE_TZ, the clock scores are dated by."""
-    return datetime.datetime.now(ZoneInfo(config.WORDLE_TZ)).date()
+    """Today's date on the current server's clock (UTC until it sets a timezone)."""
+    return datetime.datetime.now(ZoneInfo(current().tz_name)).date()
 
 
 def current_wordle_number(today: Optional[datetime.date] = None) -> int:
-    """Today's Wordle number, in the Wordle timezone.
+    """Today's Wordle number, in the server's timezone.
 
-    Summaries are numbered from their WORDLE_TZ-local day, so this must use the
+    Summaries are numbered from their local day, so this must use the
     same clock. Using the host clock (UTC) left this one behind the newest
-    stored wordle for the last few hours of every KSA day, which silently
+    stored wordle for the last few hours of every local day, which silently
     dropped that day from streaks and made admin commands reject it as future.
     """
     if today is None:
@@ -65,11 +65,13 @@ def wordle_date_for_number(wordle_number: int) -> datetime.date:
 def validate_wordle_number(wordle_number: int) -> Optional[str]:
     if wordle_number < 0:
         return "Wordle number cannot be negative."
-    current = current_wordle_number()
-    if wordle_number > current:
+    today = current_wordle_number()
+    # Without a timezone "today" is the UTC day, and the far east is already on the
+    # next puzzle by then.
+    if wordle_number > today + (0 if current().timezone else 1):
         return (
             f"Wordle number {wordle_number} is in the future "
-            f"(today's Wordle is #{current})."
+            f"(today's Wordle is #{today})."
         )
     return None
 
@@ -108,7 +110,7 @@ async def sync_uncontended_for_wordle(conn, wordle_number: int) -> None:
             """
             INSERT INTO uncontended_crowns (user_id, username, wordle_number, date)
             VALUES ($1, $2, $3, $4)
-            ON CONFLICT (user_id, wordle_number) DO NOTHING
+            ON CONFLICT (guild_id, user_id, wordle_number) DO NOTHING
             """,
             row["user_id"], row["username"], wordle_number, row["date"],
         )

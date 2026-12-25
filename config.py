@@ -21,15 +21,8 @@ TESTING_MODE         = os.getenv("TESTING_MODE", "false").lower() in ("true", "1
 # "Here are yesterday's results:" is ignored.
 OFFICIAL_WORDLE_BOT_ID = int(os.getenv("OFFICIAL_WORDLE_BOT_ID", "1211781489931452447"))
 
-# Timezone used to interpret "yesterday's results:" summary messages. The Wordle
-# Discord app posts shortly after midnight local; using UTC caused summaries
-# posted late-night-local to land on the wrong calendar day.
-WORDLE_TZ = os.getenv("WORDLE_TZ", "Asia/Riyadh")
-
-# Era cutover: scores with wordle_number >= this value are "current era",
-# below it are "legacy". Default leaderboard/stats commands show current only;
-# legacy reachable via era=legacy param. Env-overridable for future cutovers.
-CURRENT_ERA_START_WORDLE = int(os.getenv("CURRENT_ERA_START_WORDLE", 1777))
+# Timezone, era start, posting style and minimum games are per server: see
+# utils/guild_context.py and the guild_settings table.
 
 # ── Seasons ───────────────────────────────────────────────────────────────────
 # The default leaderboard, crown, uncontended and fail boards show only the
@@ -42,15 +35,12 @@ CURRENT_ERA_START_WORDLE = int(os.getenv("CURRENT_ERA_START_WORDLE", 1777))
 SEASON_FIRST_YEAR = int(os.getenv("SEASON_FIRST_YEAR", 2026))
 SEASON_FIRST_QUARTER = int(os.getenv("SEASON_FIRST_QUARTER", 4))
 
-# Minimum games played in a calendar month to qualify for the monthly crown.
-# Applies both to the winner query and the monthly recap leaderboard, so the
-# crowned user is always the top row of the board posted beside it.
-MONTHLY_MIN_GAMES = int(os.getenv("MONTHLY_MIN_GAMES", 23))
-
-# ── Quarterly awards ──────────────────────────────────────────────────────────
-# Minimum games in a quarter to qualify for the average and champion awards.
-# 3x the monthly floor, i.e. roughly 75% attendance over a ~92-day quarter.
-QUARTERLY_MIN_GAMES = int(os.getenv("QUARTERLY_MIN_GAMES", 69))
+# ── Awards ────────────────────────────────────────────────────────────────────
+# Games needed to qualify for a period award, as a fraction of the days actually
+# played in that window. Windows vary by length and by when a server joined, so a
+# fixed count cannot serve them all. guild_settings can pin a fixed count instead.
+ATTENDANCE_FRACTION = float(os.getenv("ATTENDANCE_FRACTION", 0.75))
+MIN_AWARD_GAMES = int(os.getenv("MIN_AWARD_GAMES", 7))
 
 # First quarter ever scored. Q3 2026 (Jul-Sep) is fully covered by era data, so
 # it is the first, announced on 1 October 2026. Q2 2026 and earlier are skipped
@@ -61,11 +51,6 @@ QUARTERLY_FIRST_QUARTER = int(os.getenv("QUARTERLY_FIRST_QUARTER", 3))
 # The same four awards over a calendar year, announced on 1 January. 2026 is
 # first, covering the era window (1 May - 31 Dec) rather than the full year.
 YEARLY_FIRST_YEAR = int(os.getenv("YEARLY_FIRST_YEAR", 2026))
-
-# Yearly games floor, as a fraction of the days actually available in the
-# window. Year windows vary — 2026 is 245 era days, later years are full — so a
-# fixed count cannot serve both. 0.75 matches the monthly and quarterly spirit.
-YEARLY_ATTENDANCE_FRACTION = float(os.getenv("YEARLY_ATTENDANCE_FRACTION", 0.75))
 
 # "Solve of the quarter" compares a score against everyone else who played that
 # day. Days with fewer than this many *other* players are ignored, so a thin day

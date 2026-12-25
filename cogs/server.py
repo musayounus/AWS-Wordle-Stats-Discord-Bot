@@ -1,0 +1,233 @@
+"""Joining, configuring and leaving a server."""
+import datetime
+import traceback
+from typing import Optional
+from zoneinfo import available_timezones
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+
+from utils.guild_context import (
+    GuildSettings, forget_settings, get_settings, update_settings, using,
+)
+from utils.guild_data import delete_guild
+from utils.parsing import close_day, safe_send
+
+PURGE_AFTER = datetime.timedelta(days=30)
+
+POST_MODES = {
+    "lively": "Lively: the leaderboard after every share, plus personal bests and awards",
+    "balanced": "Balanced: one leaderboard a day, plus personal bests and awards",
+    "quiet": "Quiet: only monthly, quarterly and yearly results",
+}
+
+TIMEZONES = sorted(available_timezones())
+
+
+def welcome_embed():
+    embed = discord.Embed(
+        title="👑 Crownle is ready",
+        description=(
+            "I keep score for your daily Wordle: leaderboards, streaks, crowns, and "
+            "awards every quarter and year. There's nothing you need to set up."
+        ),
+        color=0xF1C40F,
+    )
+    embed.add_field(
+        name="How scores get in", inline=False,
+        value=(
+            "• The official Wordle app's daily summary is read automatically\n"
+            "• Or paste your result from the New York Times: `Wordle 1,418 3/6`"
+        ),
+    )
+    embed.add_field(
+        name="For admins", inline=False,
+        value=(
+            "`/import` — run it in your Wordle channel to load past results\n"
+            "`/setup` — choose the channel, timezone and how much I post"
+        ),
+    )
+    embed.add_field(
+        name="Everyone", inline=False,
+        value="`/leaderboard` · `/stats` · `/streaks` · `/help`",
+    )
+    embed.set_footer(text="Not affiliated with The New York Times.")
+    return embed
+
+
+def settings_embed(settings: GuildSettings):
+    embed = discord.Embed(title="⚙️ Crownle settings", color=0xF1C40F)
+    channel = (f"<#{settings.post_channel_id}>" if settings.post_channel_id
+               else "Wherever results are posted")
+    embed.add_field(name="Post channel", value=channel, inline=False)
+    embed.add_field(
+        name="Timezone", inline=False,
+        value=settings.timezone or "Automatic, from when the daily summary arrives",
+    )
+    embed.add_field(name="Automatic posts", value=POST_MODES[settings.post_mode], inline=False)
+    embed.add_field(
+        name="Pasted results", inline=False,
+        value="Anyone can paste their own" if settings.allow_paste else "Admins only",
+    )
+    embed.set_footer(text="Change any of these by running /setup with options.")
+    return embed
+
+
+def missing_permissions(channel):
+    """Names of the permissions the bot lacks to post its results in `channel`."""
+    perms = channel.permissions_for(channel.guild.me)
+    return [label for attr, label in (
+        ("view_channel", "View Channel"), ("send_messages", "Send Messages"),
+        ("embed_links", "Embed Links"), ("attach_files", "Attach Files"),
+    ) if not getattr(perms, attr)]
+
+
+class ServerCog(commands.Cog):
+    """Server setup, plus the background jobs that look after every server."""
+
+    def __init__(self, bot):
+        self.bot = bot
+
+    async def cog_load(self):
+        self.close_days.start()
+        self.purge_departed.start()
+
+    async def cog_unload(self):
+        self.close_days.cancel()
+        self.purge_departed.cancel()
+
+    # ── /setup ────────────────────────────────────────────────────────────────
+
+    @app_commands.command(name="setup", description="(Admin-Only) View or change how Crownle works in this server")
+    @app_commands.describe(
+        channel="Where to post daily results and awards",
+        timezone="Your server's timezone, e.g. Europe/London",
+        posts="How much to post automatically",
+        pasted_results="Let anyone paste their own Wordle result",
+    )
+    @app_commands.choices(posts=[
+        app_commands.Choice(name=label, value=mode) for mode, label in POST_MODES.items()
+    ])
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def setup_command(
+        self,
+        interaction: discord.Interaction,
+        channel: Optional[discord.TextChannel] = None,
+        timezone: Optional[str] = None,
+        posts: Optional[app_commands.Choice[str]] = None,
+        pasted_results: Optional[bool] = None,
+    ):
+        if timezone is not None and timezone not in TIMEZONES:
+            await interaction.response.send_message(
+                f"❌ I don't know the timezone `{timezone[:60]}`. Start typing a city and pick "
+                "one from the list, e.g. `Europe/London`.", ephemeral=True)
+            return
+        if channel is not None and (missing := missing_permissions(channel)):
+            await interaction.response.send_message(
+                f"❌ I can't post in {channel.mention} yet. I need: {', '.join(missing)}.",
+                ephemeral=True)
+            return
+
+        changes = {}
+        if channel is not None:
+            changes["post_channel_id"] = channel.id
+        if timezone is not None:
+            changes["timezone"] = timezone
+        if posts is not None:
+            changes["post_mode"] = posts.value
+        if pasted_results is not None:
+            changes["allow_paste"] = pasted_results
+        settings = await update_settings(self.bot.pg_pool, interaction.guild_id, **changes)
+        await interaction.response.send_message(
+            "✅ Saved." if changes else None, embed=settings_embed(settings), ephemeral=True)
+
+    @setup_command.autocomplete("timezone")
+    async def timezone_autocomplete(self, interaction: discord.Interaction, typed: str):
+        needle = typed.lower().replace(" ", "_")
+        return [app_commands.Choice(name=z, value=z)
+                for z in TIMEZONES if needle in z.lower()][:25]
+
+    # ── joining and leaving ───────────────────────────────────────────────────
+
+    @commands.Cog.listener()
+    async def on_guild_join(self, guild: discord.Guild):
+        await update_settings(self.bot.pg_pool, guild.id, left_at=None)
+        print(f"➕ Joined a server ({len(self.bot.guilds)} total)", flush=True)
+        channel = next(
+            (c for c in [guild.system_channel, *guild.text_channels]
+             if c is not None and not missing_permissions(c)), None)
+        if channel is not None:
+            await safe_send(channel, embed=welcome_embed())
+
+    @commands.Cog.listener()
+    async def on_guild_remove(self, guild: discord.Guild):
+        await update_settings(
+            self.bot.pg_pool, guild.id, left_at=datetime.datetime.now(datetime.timezone.utc))
+        print(f"➖ Left a server ({len(self.bot.guilds)} total)", flush=True)
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        """Catch joins and removals that happened while the bot was offline."""
+        present = {g.id for g in self.bot.guilds}
+        for guild_id in present:
+            if (await get_settings(self.bot.pg_pool, guild_id)).left_at is not None:
+                await update_settings(self.bot.pg_pool, guild_id, left_at=None)
+        async with self.bot.pg_pool.acquire() as conn:
+            known = await conn.fetch("SELECT guild_id FROM guild_settings WHERE left_at IS NULL")
+        for row in known:
+            if row["guild_id"] not in present:
+                await update_settings(
+                    self.bot.pg_pool, row["guild_id"],
+                    left_at=datetime.datetime.now(datetime.timezone.utc))
+
+    # ── background jobs ───────────────────────────────────────────────────────
+
+    @tasks.loop(minutes=30)
+    async def close_days(self):
+        """Finish yesterday for servers without the official daily summary."""
+        for guild in list(self.bot.guilds):
+            try:
+                with using(await get_settings(self.bot.pg_pool, guild.id)):
+                    await close_day(self.bot)
+            except Exception:
+                # One server's failure must not stop the rest.
+                print(f"❌ Closing the day failed for {guild.id}:\n{traceback.format_exc()}", flush=True)
+
+    @close_days.before_loop
+    async def _wait_until_ready(self):
+        await self.bot.wait_until_ready()
+
+    @tasks.loop(hours=24)
+    async def purge_departed(self):
+        try:
+            purged = await purge_departed_guilds(self.bot.pg_pool)
+            if purged:
+                print(f"🧹 Purged {purged} server(s) that removed the bot over 30 days ago", flush=True)
+        except Exception:
+            print(f"❌ Purge failed:\n{traceback.format_exc()}", flush=True)
+
+    @purge_departed.before_loop
+    async def _wait_until_ready_too(self):
+        await self.bot.wait_until_ready()
+
+
+async def purge_departed_guilds(pool, now=None):
+    """Erase servers that removed the bot more than PURGE_AFTER ago."""
+    cutoff = (now or datetime.datetime.now(datetime.timezone.utc)) - PURGE_AFTER
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("SELECT * FROM guild_settings WHERE left_at < $1", cutoff)
+    for row in rows:
+        settings = GuildSettings(**dict(row))
+        with using(settings):
+            async with pool.acquire() as conn:
+                await delete_guild(conn)
+                await conn.execute(
+                    "DELETE FROM guild_settings WHERE guild_id = $1", settings.guild_id)
+        forget_settings(settings.guild_id)
+    return len(rows)
+
+
+async def setup(bot):
+    await bot.add_cog(ServerCog(bot))

@@ -8,6 +8,7 @@ what keeps the monthly recap posts correct).
 """
 import datetime
 
+from utils import guild_context
 from utils.admin_helpers import WORDLE_START
 from utils.range_filters import (
     build_era_filter,
@@ -19,6 +20,10 @@ from utils.range_filters import (
     season_of_wordle,
     snapshot_comparable,
 )
+
+# The server with two eras: current starts at Wordle #1777.
+guild_context.use(guild_context.GuildSettings(
+    guild_id=1, timezone="Asia/Riyadh", era_start_wordle=1777))
 
 BEFORE = datetime.date(2026, 9, 12)   # Q3 2026, before seasons start
 FIRST = datetime.date(2026, 10, 1)    # first day of Q4 2026

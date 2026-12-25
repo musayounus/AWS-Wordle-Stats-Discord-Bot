@@ -1,8 +1,19 @@
-import re
-import datetime
 import discord
 from discord.ext import commands
-from utils.parsing import parse_wordle_message, parse_summary_message, extract_message_text
+
+import config
+from utils.guild_context import current, enter_guild
+from utils.leaderboard import generate_leaderboard_embed
+from utils.parsing import (
+    SUMMARY_HEADER,
+    extract_message_text,
+    find_result,
+    is_timely,
+    parse_summary_message,
+    parse_wordle_message,
+    safe_send,
+)
+
 
 class EventsCog(commands.Cog):
     def __init__(self, bot):
@@ -10,38 +21,57 @@ class EventsCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
-        # Avoid loops
-        if message.author == self.bot.user:
+        if message.guild is None or message.author == self.bot.user:
             return
 
-        content = (message.content or "").strip()
+        content = message.content or ""
+        official = message.author.id == config.OFFICIAL_WORDLE_BOT_ID
 
-        # --- 1) Official Wordle summary messages ---
-        if "Here are yesterday's results:" in content:
+        # Decide from the text alone first: most messages in a server have nothing to
+        # do with Wordle and must not cost a database call.
+        is_summary = official and SUMMARY_HEADER in content
+        result = None if is_summary else find_result(
+            extract_message_text(message) if official else content)
+        if not is_summary and result is None:
+            return
+        if message.author.bot and not official:
+            return
+
+        settings = await enter_guild(self.bot.pg_pool, message.guild.id)
+
+        # --- 1) Official Wordle daily summary ---
+        if is_summary:
             await parse_summary_message(self.bot, message)
             return
 
-        # --- 2) Wordle APP /share (bot-authored slash-command result) ---
-        if message.author.bot:
+        # --- 2) Wordle app /share (bot-authored slash-command result) ---
+        if official:
             meta = getattr(message, "interaction_metadata", None) or getattr(message, "interaction", None)
-            if meta is None or getattr(meta, "user", None) is None:
+            if getattr(meta, "user", None) is None:
                 return
-            if re.search(r"Wordle\s+\d+\s+(\d|X)/6", extract_message_text(message), re.IGNORECASE):
-                await parse_wordle_message(self.bot, message)
-                from utils.leaderboard import generate_leaderboard_embed
-                embed = await generate_leaderboard_embed(self.bot)
-                await message.channel.send(embed=embed)
+            if await parse_wordle_message(self.bot, message):
+                await self._acknowledge(message, board=True)
             return
 
-        # --- 3) Manual text-based Wordle submissions ---
-        # Only allow admins to submit manual Wordle scores
-        if (re.search(r"Wordle\s+\d+\s+(\d|X)/6", content, re.IGNORECASE) and
-            message.author.guild_permissions.administrator):
+        # --- 3) Pasted results ---
+        # Where the server allows it, anyone can paste, but only a puzzle that is live
+        # now, and only once: a second paste must not improve on the first. Where it
+        # does not, only admins can, with any result.
+        if message.author.guild_permissions.administrator and not settings.allow_paste:
             await parse_wordle_message(self.bot, message)
-            return
+        elif settings.allow_paste and is_timely(result[0], message.created_at):
+            if await parse_wordle_message(self.bot, message, overwrite=False):
+                await self._acknowledge(message)
 
-        # --- 4) Handle potential Wordle-related messages that might need processing ---
-        # (Add any additional message patterns you want to handle here)
+    async def _acknowledge(self, message, board=False):
+        if current().post_mode == "lively":
+            if board:
+                await safe_send(message.channel, embed=await generate_leaderboard_embed(self.bot))
+            return
+        try:
+            await message.add_reaction("✅")
+        except (discord.Forbidden, discord.NotFound):
+            pass
 
     @commands.Cog.listener()
     async def on_message_edit(self, before: discord.Message, after: discord.Message):
@@ -49,15 +79,6 @@ class EventsCog(commands.Cog):
         if before.content != after.content:
             await self.on_message(after)
 
-    @commands.Cog.listener()
-    async def on_command_error(self, ctx, error):
-        if isinstance(error, commands.CommandNotFound):
-            return  # Ignore unknown commands
-        elif isinstance(error, commands.MissingPermissions):
-            await ctx.send("⛔ You don't have permission to use this command.")
-        else:
-            print(f"Error in command {ctx.command}: {error}")
-            await ctx.send("⚠️ An error occurred while processing that command.")
 
 async def setup(bot):
     await bot.add_cog(EventsCog(bot))

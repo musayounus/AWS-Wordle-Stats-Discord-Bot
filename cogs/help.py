@@ -4,9 +4,9 @@ from discord.ext import commands
 
 
 def _is_admin_only(command) -> bool:
-    """Admin commands are marked with default_permissions(administrator=True)."""
+    """Admin commands are marked with default_permissions(manage_guild=True)."""
     perms = getattr(command, "default_permissions", None)
-    return bool(perms and perms.administrator)
+    return bool(perms and perms.manage_guild)
 
 
 def _signature(command) -> str:
@@ -51,18 +51,18 @@ def add_lines_field(embed, name, lines, footer=""):
 
 
 class HelpCog(commands.Cog):
-    """Displays a summary of all Wordle Bot commands and features."""
+    """Displays a summary of all Crownle commands and features."""
 
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="help", description="View all Wordle Bot commands and features")
+    @app_commands.command(name="help", description="View all Crownle commands and features")
     async def help_command(self, interaction: discord.Interaction):
         # Generated from the live command tree so it can never drift from the
         # commands actually registered, the way the old hardcoded list did.
         embed = discord.Embed(
-            title="🧩 Wordle Bot Help",
-            description="Here's everything you can do with the Wordle Bot:",
+            title="👑 Crownle Help",
+            description="Leaderboards, streaks, crowns and awards for your daily Wordle:",
             color=0x7289da,
         )
 
@@ -71,19 +71,19 @@ class HelpCog(commands.Cog):
             _command_lines(self.bot.tree, admin=False),
             footer=(
                 "\n*season: `current` (this quarter, default) or `all` (full era)*\n"
-                "*era: `current` (Wordle #1777+, default), `legacy` (pre-#1777) "
-                "or `combined` (both eras together)*"
+                "*era: `current` (default), `legacy` (before this server's current "
+                "era, if it has one) or `combined` (both together)*"
             ),
         )
 
         embed.add_field(
             name="🤖 Automatic Features",
             value=(
-                "• Parses manual Wordle messages (`Wordle 1234 3/6`)\n"
-                "• Parses official `/share` embeds and daily summaries\n"
+                "• Reads the official Wordle app's daily summaries and shares\n"
+                "• Reads pasted results (`Wordle 1,234 3/6`)\n"
                 "• Tracks 👑 crowns (first-place finishes)\n"
                 "• Tracks 🥇 uncontested crowns (solo first-place)\n"
-                "• Auto-posts leaderboard after each summary\n"
+                "• Posts the leaderboard and awards (see `/setup`)\n"
                 "• Leaderboards reset each quarter; past seasons stay queryable"
             ),
             inline=False,
@@ -93,7 +93,7 @@ class HelpCog(commands.Cog):
         if admin_lines:
             add_lines_field(embed, "🛠️ Admin Tools", admin_lines)
 
-        embed.set_footer(text="Good luck 👍")
+        embed.set_footer(text="Good luck 👍 · Not affiliated with The New York Times")
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 

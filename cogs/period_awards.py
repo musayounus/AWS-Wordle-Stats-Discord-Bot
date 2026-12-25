@@ -79,7 +79,7 @@ class PeriodAwardsCog(commands.Cog):
         await self._render(
             interaction, "quarter",
             "📅 No quarterly awards recorded yet — the first lands at the "
-            "start of October 2026, covering Q3 2026.",
+            "start of next quarter.",
         )
 
     @app_commands.command(
@@ -90,8 +90,8 @@ class PeriodAwardsCog(commands.Cog):
         await interaction.response.defer(thinking=True)
         await self._render(
             interaction, "year",
-            "📅 No yearly awards recorded yet — the first lands on "
-            "1 January 2027, covering 2026.",
+            "📅 No yearly awards recorded yet — the first lands at the "
+            "start of next year.",
         )
 
     @app_commands.command(

@@ -3,7 +3,9 @@ import sys
 import io
 import pkgutil
 import functools
+import traceback
 import discord
+from discord import app_commands
 from discord.ext import commands, tasks
 from dotenv import load_dotenv
 
@@ -37,8 +39,57 @@ load_dotenv()
 # Central config
 import config
 
-# Bot instance
-bot = commands.Bot(command_prefix="!", intents=config.INTENTS)
+from utils.guild_context import enter_guild
+
+
+class GuildTree(app_commands.CommandTree):
+    """Points every slash command at the server it was used in."""
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.guild_id is None:
+            await interaction.response.send_message(
+                "I keep score per server, so use me inside one.", ephemeral=True)
+            return False
+        settings = await enter_guild(bot.pg_pool, interaction.guild_id)
+        if (getattr(interaction.namespace, "era", None) == "legacy"
+                and not settings.era_start_wordle
+                and interaction.type is discord.InteractionType.application_command):
+            await interaction.response.send_message(
+                "ℹ️ This server has only one era, so there's no legacy board to show.",
+                ephemeral=True)
+            return False
+        return not config.TESTING_MODE or await _testing_mode_check(interaction)
+
+    async def on_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.MissingPermissions):
+            text = "⛔ You need the Manage Server permission to use this command."
+        elif isinstance(error, app_commands.CheckFailure):
+            return  # interaction_check has already replied
+        else:
+            text = "⚠️ Something went wrong. Please try again in a moment."
+            name = interaction.command.name if interaction.command else "?"
+            print(f"❌ /{name} failed:\n"
+                  + "".join(traceback.format_exception(error)), flush=True)
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(text, ephemeral=True)
+            else:
+                await interaction.response.send_message(text, ephemeral=True)
+        except discord.HTTPException:
+            pass
+
+
+# Bot instance. Server-only: every command reads or writes one server's scores.
+# Mentions in leaderboards and awards may ping players, never roles or everyone.
+bot = commands.Bot(
+    command_prefix=commands.when_mentioned,
+    help_command=None,
+    intents=config.INTENTS,
+    tree_cls=GuildTree,
+    allowed_contexts=app_commands.AppCommandContext(guild=True, dm_channel=False, private_channel=False),
+    allowed_installs=app_commands.AppInstallationType(guild=True, user=False),
+    allowed_mentions=discord.AllowedMentions(everyone=False, roles=False),
+)
 
 # Testing-mode hardening: admin-only slash invocations, every response
 # ephemeral by default. Gets stripped entirely once TESTING_MODE is off.
@@ -71,96 +122,14 @@ if config.TESTING_MODE:
             pass
         return False
 
-    bot.tree.interaction_check = _testing_mode_check
-
 # Database pool
 from db.pool import create_db_pool
 
 @bot.event
 async def setup_hook():
-    # 1) Connect to RDS
+    # 1) Connect to the database. The schema is applied separately: python -m db.migrate
     bot.pg_pool = await create_db_pool()
     print("✅ Database pool initialized.")
-
-    async with bot.pg_pool.acquire() as conn:
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS voided_wordles (
-                wordle_number INTEGER PRIMARY KEY,
-                voided_at TIMESTAMPTZ DEFAULT NOW(),
-                reason TEXT
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS voided_user_wordles (
-                user_id BIGINT NOT NULL,
-                wordle_number INTEGER NOT NULL,
-                voided_at TIMESTAMPTZ DEFAULT NOW(),
-                reason TEXT,
-                PRIMARY KEY (user_id, wordle_number)
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS summary_log (
-                message_id BIGINT PRIMARY KEY,
-                posted_at TIMESTAMPTZ NOT NULL,
-                wordle_number INTEGER NOT NULL,
-                group_streak INTEGER
-            )
-        """)
-        await conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_summary_log_posted_at ON summary_log (posted_at)"
-        )
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS monthly_winners (
-                year INTEGER NOT NULL,
-                month INTEGER NOT NULL,
-                user_id BIGINT NOT NULL,
-                username TEXT NOT NULL,
-                avg_attempts NUMERIC,
-                games_played INTEGER,
-                recorded_at TIMESTAMPTZ DEFAULT NOW(),
-                PRIMARY KEY (year, month)
-            )
-        """)
-        # Superseded by period_awards, which also covers yearly. Never held any
-        # rows — the quarterly feature had not fired before the switch.
-        await conn.execute("DROP TABLE IF EXISTS quarterly_winners")
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS period_awards (
-                period_type TEXT NOT NULL,
-                year INTEGER NOT NULL,
-                period INTEGER NOT NULL,
-                category TEXT NOT NULL,
-                user_id BIGINT NOT NULL,
-                username TEXT NOT NULL,
-                metric NUMERIC,
-                detail TEXT,
-                games_played INTEGER,
-                recorded_at TIMESTAMPTZ DEFAULT NOW(),
-                PRIMARY KEY (period_type, year, period, category)
-            )
-        """)
-        # The hardest-Wordle award describes a day rather than a player, so it
-        # stores no user. Idempotent, and a no-op once already dropped.
-        await conn.execute(
-            "ALTER TABLE period_awards ALTER COLUMN user_id DROP NOT NULL")
-        await conn.execute(
-            "ALTER TABLE period_awards ALTER COLUMN username DROP NOT NULL")
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS leaderboard_snapshots (
-                wordle_number INTEGER NOT NULL,
-                user_id BIGINT NOT NULL,
-                rank INTEGER NOT NULL,
-                avg_attempts NUMERIC,
-                games_played INTEGER,
-                captured_at TIMESTAMPTZ DEFAULT NOW(),
-                PRIMARY KEY (wordle_number, user_id)
-            )
-        """)
-        await conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_leaderboard_snapshots_wordle "
-            "ON leaderboard_snapshots (wordle_number DESC)"
-        )
 
     # 2) Load all cogs. Discovered rather than listed, so a new cogs/*.py is
     # picked up without also having to register it here. Cogs are independent,
@@ -215,7 +184,6 @@ async def on_ready():
 
 @bot.event
 async def on_error(event_method, *args, **kwargs):
-    import traceback
     print(f"❌ Unhandled error in {event_method}:\n{traceback.format_exc()}")
 
 if __name__ == "__main__":

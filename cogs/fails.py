@@ -23,7 +23,7 @@ class FailsCog(commands.Cog):
         year="Specific year to filter by",
         month="Specific month (uses current year if year is omitted)",
         min_games="Only include users with at least this many games in the window",
-        era="current (Wordle #1777+, default), legacy (pre-#1777) or combined (both)",
+        era="current (default), legacy (before this server's current era) or combined",
         season="current season (default) or all for the full era",
         quarter="Specific quarter to show (uses current year if year is omitted; overrides month)",
     )
@@ -61,8 +61,8 @@ class FailsCog(commands.Cog):
 
     @app_commands.command(name="add_fails", description="(Admin-Only) Add a fail (X/6) for a user on a specific Wordle")
     @app_commands.describe(user="User to adjust", wordle_number="Wordle number")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def add_fails(
         self,
         interaction: discord.Interaction,
@@ -79,7 +79,7 @@ class FailsCog(commands.Cog):
                 """
                 INSERT INTO fails (user_id, username, wordle_number, date)
                 VALUES ($1, $2, $3, $4)
-                ON CONFLICT (user_id, wordle_number) DO NOTHING
+                ON CONFLICT (guild_id, user_id, wordle_number) DO NOTHING
                 """,
                 user.id, user.display_name, wordle_number, date,
             )
@@ -87,7 +87,7 @@ class FailsCog(commands.Cog):
                 """
                 INSERT INTO scores (user_id, username, wordle_number, date, attempts)
                 VALUES ($1, $2, $3, $4, NULL)
-                ON CONFLICT (user_id, wordle_number) DO UPDATE
+                ON CONFLICT (guild_id, user_id, wordle_number) DO UPDATE
                 SET attempts = NULL, username = $2
                 """,
                 user.id, user.display_name, wordle_number, date,
@@ -100,8 +100,8 @@ class FailsCog(commands.Cog):
 
     @app_commands.command(name="remove_fails", description="(Admin-Only) Remove a fail (X/6) for a user on a specific Wordle")
     @app_commands.describe(user="User to adjust", wordle_number="Wordle number")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def remove_fails(
         self,
         interaction: discord.Interaction,

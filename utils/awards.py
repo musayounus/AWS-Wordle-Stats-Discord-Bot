@@ -26,6 +26,7 @@ import discord
 
 import config
 from utils.admin_helpers import NOT_VOIDED_SQL, wordle_date_for_number
+from utils.guild_context import current
 from utils.leaderboard import FAIL_PENALTY
 from utils.range_filters import quarter_bounds, quarter_of
 
@@ -99,7 +100,7 @@ def _scope(alias="s"):
     return (
         f"{alias}.user_id NOT IN (SELECT user_id FROM banned_users) "
         f"AND {NOT_VOIDED_SQL.format(alias=alias)} "
-        f"AND {alias}.wordle_number >= {int(config.CURRENT_ERA_START_WORDLE)}"
+        f"AND {alias}.wordle_number >= {int(current().era_start_wordle)}"
     )
 
 
@@ -307,7 +308,7 @@ async def longest_streak(conn, start, end):
 
 async def best_month(conn, start, end):
     """The single best calendar month by average inside the period."""
-    return await conn.fetchrow(
+    rows = await conn.fetch(
         f"""
         SELECT s.user_id, MAX(s.username) AS username,
                EXTRACT(YEAR FROM s.date)::int AS yr,
@@ -317,12 +318,18 @@ async def best_month(conn, start, end):
         FROM scores s
         WHERE {_scope()} AND s.date >= $1 AND s.date < $2
         GROUP BY s.user_id, yr, mon
-        HAVING COUNT(*) >= {int(config.MONTHLY_MIN_GAMES)}
         ORDER BY metric ASC, games_played DESC, s.user_id ASC
-        LIMIT 1
         """,
         start, end,
     )
+    floors = {}
+    for r in rows:
+        month = (r["yr"], r["mon"])
+        if month not in floors:
+            floors[month] = await monthly_min_games(conn, *month)
+        if r["games_played"] >= floors[month]:
+            return r
+    return None
 
 
 async def hardest_wordle(conn, start, end):
@@ -447,10 +454,29 @@ async def available_days(conn, start, end):
     ) or 0
 
 
-async def yearly_min_games(conn, start, end):
-    """Games floor for a year: YEARLY_ATTENDANCE_FRACTION of the days available."""
-    return math.ceil(await available_days(conn, start, end)
-                     * float(config.YEARLY_ATTENDANCE_FRACTION))
+async def attendance_floor(conn, start, end):
+    """Games floor for a window: ATTENDANCE_FRACTION of the days actually played.
+
+    Sized on real days, so a server that joined halfway through can still have
+    winners. MIN_AWARD_GAMES stops a two-day-old server crowning someone.
+    """
+    days = await available_days(conn, start, end)
+    return max(int(config.MIN_AWARD_GAMES),
+               math.ceil(days * float(config.ATTENDANCE_FRACTION)))
+
+
+async def quarterly_min_games(conn, start, end):
+    fixed = current().quarterly_min_games
+    return fixed if fixed is not None else await attendance_floor(conn, start, end)
+
+
+async def monthly_min_games(conn, year, month):
+    fixed = current().monthly_min_games
+    if fixed is not None:
+        return fixed
+    start = datetime.date(year, month, 1)
+    end = datetime.date(year + month // 12, month % 12 + 1, 1)
+    return await attendance_floor(conn, start, end)
 
 
 async def compute_awards(conn, start, end, min_games):
@@ -604,7 +630,7 @@ async def record_awards(conn, period_type, year, period, awards):
                 (period_type, year, period, category, user_id, username,
                  metric, detail, games_played)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            ON CONFLICT (period_type, year, period, category) DO NOTHING
+            ON CONFLICT (guild_id, period_type, year, period, category) DO NOTHING
             """,
             period_type, year, period, category, a["user_id"], a["username"],
             a["metric"], a["detail"], a["games_played"],

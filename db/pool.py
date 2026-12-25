@@ -1,6 +1,7 @@
 import asyncpg
 from aws.secrets import get_rds_credentials
 from config import RDS_HOST, RDS_DBNAME, RDS_PORT
+from utils.guild_context import current_guild_id
 
 
 def _current_password():
@@ -14,6 +15,17 @@ def _current_password():
     return get_rds_credentials()[1]
 
 
+async def bind_guild(conn):
+    """Point a connection at the current server, every time the pool hands one out.
+
+    Row-level security reads app.guild_id, so this is what keeps servers apart. It is
+    always written, even when empty, so a connection can never carry over the server
+    of whoever used it last.
+    """
+    await conn.execute("SELECT set_config('app.guild_id', $1, false)",
+                       str(current_guild_id() or ""))
+
+
 async def create_db_pool():
     """Create and return an asyncpg connection pool to RDS."""
     username, _ = get_rds_credentials()
@@ -25,7 +37,8 @@ async def create_db_pool():
         port=RDS_PORT,
         ssl="require",
         min_size=1,
-        max_size=5,
+        max_size=10,
+        setup=bind_guild,
         timeout=10,
         # Keep the idle connection open instead of reaping it after 5 minutes.
         # The bot is quiet for long stretches, so the reaper left the pool empty

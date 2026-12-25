@@ -1,0 +1,374 @@
+"""Two servers, one database: nothing may cross between them.
+
+Run: TEST_ADMIN_DSN=postgres://postgres:pw@localhost:5432/postgres python test_guild_isolation.py
+
+Needs a throwaway PostgreSQL 17 and a superuser DSN. Creates its own role and database
+and drops them afterwards. Skipped when TEST_ADMIN_DSN is not set.
+"""
+import asyncio
+import datetime
+import os
+import sys
+import types
+from urllib.parse import urlsplit, urlunsplit
+
+import asyncpg
+
+import config
+from cogs.admin import import_history
+from cogs.events import EventsCog
+from cogs.server import purge_departed_guilds
+from db.migrate import migrate
+from db.pool import bind_guild
+from utils import guild_context as gc
+from utils.guild_data import GUILD_TABLES, delete_guild, delete_player
+from utils.leaderboard import generate_count_board_embed, generate_leaderboard_embed
+from utils.parsing import close_day, find_result, is_timely, summary_local_date
+
+UTC = datetime.timezone.utc
+A, B, HOME = 111, 222, 999
+SAM, ALEX, KIM = (100000000000000001, 100000000000000002, 100000000000000003)
+NOW = datetime.datetime.now(UTC).replace(hour=0, minute=5, second=0, microsecond=0)
+TODAY = (NOW.date() - datetime.date(2021, 6, 19)).days
+_ids = iter(range(10_000, 99_999))
+
+
+# ── just enough Discord ───────────────────────────────────────────────────────
+
+class Channel:
+    def __init__(self, cid, history=()):
+        self.id, self.sent, self.past = cid, [], list(history)
+
+    async def send(self, content=None, embed=None, **_):
+        self.sent.append(content if embed is None else embed)
+
+    async def history(self, limit=None, oldest_first=True):
+        for m in self.past:
+            yield m
+
+
+class Guild:
+    def __init__(self, gid, members=()):
+        self.id, self.members = gid, list(members)
+
+    def get_member(self, uid):
+        return next((m for m in self.members if m.id == uid), None)
+
+
+def user(uid, name, admin=False, bot=False):
+    return types.SimpleNamespace(
+        id=uid, name=name, display_name=name, global_name=name, bot=bot, mention=f"<@{uid}>",
+        guild_permissions=types.SimpleNamespace(administrator=admin))
+
+
+class Message:
+    def __init__(self, guild, channel, author, content, at=NOW):
+        self.id, self.guild, self.channel, self.author = next(_ids), guild, channel, author
+        self.content, self.created_at = content, at
+        self.mentions, self.embeds, self.components, self.reactions = [], [], [], []
+
+    async def add_reaction(self, emoji):
+        self.reactions.append(emoji)
+
+
+WORDLE_APP = user(config.OFFICIAL_WORDLE_BOT_ID, "Wordle", bot=True)
+
+
+def summary(guild, channel, lines, streak=1, at=NOW):
+    text = f"**Your group is on a {streak} day streak!** 🔥 Here are yesterday's results:\n" + "\n".join(lines)
+    return Message(guild, channel, WORDLE_APP, text, at)
+
+
+# ── fixtures ──────────────────────────────────────────────────────────────────
+
+class World:
+    """A migrated database and a bot, with two fresh servers."""
+
+    async def __aenter__(self):
+        dsn = os.environ["TEST_ADMIN_DSN"]
+        self.admin = await asyncpg.connect(dsn)
+        await self.admin.execute("DROP DATABASE IF EXISTS crownle_selftest")
+        await self.admin.execute("DROP ROLE IF EXISTS crownle_selftest")
+        await self.admin.execute("CREATE ROLE crownle_selftest LOGIN PASSWORD 'selftest'")
+        await self.admin.execute("CREATE DATABASE crownle_selftest OWNER crownle_selftest")
+        u = urlsplit(dsn)
+        self.dsn = urlunsplit((u.scheme, f"crownle_selftest:selftest@{u.hostname}:{u.port or 5432}",
+                               "/crownle_selftest", "", ""))
+        # Start from the single-server schema with a row in it, as production did.
+        conn = await asyncpg.connect(self.dsn)
+        await conn.execute(open("db/migrations/000_baseline.sql", encoding="utf-8").read())
+        await conn.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
+                           "VALUES ($1, 'Sam', 1800, '2026-05-24', 3)", SAM)
+        try:
+            await migrate(conn)
+            raise AssertionError("migrating existing rows without a home server must fail")
+        except asyncpg.RaiseError:
+            pass
+        assert await migrate(conn, HOME) == ["000_baseline.sql", "001_multi_guild.sql"]
+        assert await migrate(conn) == [], "running it again must do nothing"
+        await conn.close()
+
+        self.pool = await asyncpg.create_pool(self.dsn, min_size=1, max_size=3, setup=bind_guild)
+        gc._cache.clear()
+        gc.use(None)
+        self.channels = {}
+        self.bot = types.SimpleNamespace(
+            pg_pool=self.pool, user=user(1, "Crownle", bot=True), get_channel=self.channels.get)
+        self.events = EventsCog(self.bot)
+        self.a = Guild(A, [user(SAM, "Sam"), user(ALEX, "Alex")])
+        self.b = Guild(B, [user(SAM, "Sam in B"), user(KIM, "Kim")])
+        self.ca, self.cb = Channel(1), Channel(2)
+        self.channels.update({1: self.ca, 2: self.cb})
+        return self
+
+    async def __aexit__(self, *exc):
+        gc.use(None)
+        await self.pool.close()
+        await self.admin.execute("DROP DATABASE crownle_selftest")
+        await self.admin.execute("DROP ROLE crownle_selftest")
+        await self.admin.close()
+
+    async def scores(self, gid):
+        with gc.using(await gc.get_settings(self.pool, gid)):
+            async with self.pool.acquire() as c:
+                return {(r["user_id"], r["wordle_number"]): r["attempts"]
+                        for r in await c.fetch("SELECT * FROM scores")}
+
+    async def count(self, gid, table):
+        with gc.using(await gc.get_settings(self.pool, gid)):
+            async with self.pool.acquire() as c:
+                return await c.fetchval(f"SELECT COUNT(*) FROM {table}")
+
+
+# ── tests ─────────────────────────────────────────────────────────────────────
+
+async def check_no_server_means_no_access(w):
+    gc.use(None)
+    async with w.pool.acquire() as c:
+        for t in GUILD_TABLES:
+            assert await c.fetchval(f"SELECT COUNT(*) FROM {t}") == 0, t
+        try:
+            await c.execute("INSERT INTO opt_outs (user_id) VALUES (1)")
+            raise AssertionError("a write with no server set must fail")
+        except asyncpg.PostgresError:
+            pass
+    # And every table that has a guild_id really is protected.
+    async with w.pool.acquire() as c:
+        unprotected = await c.fetch(
+            "SELECT c.relname FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid "
+            "WHERE a.attname = 'guild_id' AND c.relkind = 'r' AND c.relname <> 'guild_settings' "
+            "AND NOT (c.relrowsecurity AND c.relforcerowsecurity)")
+    assert not unprotected, unprotected
+
+
+async def check_cannot_write_into_another_server(w):
+    with gc.using(await gc.get_settings(w.pool, A)):
+        async with w.pool.acquire() as c:
+            try:
+                await c.execute("INSERT INTO opt_outs (user_id, guild_id) VALUES (1, $1)", B)
+                raise AssertionError("wrote into another server")
+            except asyncpg.InsufficientPrivilegeError:
+                pass
+
+
+async def check_home_server_keeps_its_rows_and_settings(w):
+    assert await w.scores(HOME) == {(SAM, 1800): 3}
+    s = await gc.get_settings(w.pool, HOME)
+    assert (s.timezone, s.post_mode, s.allow_paste, s.era_start_wordle,
+            s.monthly_min_games, s.quarterly_min_games) == (
+        "Asia/Riyadh", "lively", False, 1777, 23, 69)
+    fresh = await gc.get_settings(w.pool, A)
+    assert (fresh.timezone, fresh.post_mode, fresh.allow_paste, fresh.era_start_wordle) == (
+        None, "balanced", True, 0)
+
+
+async def check_same_player_same_puzzle_two_servers(w):
+    y = TODAY - 1
+    await w.events.on_message(summary(w.a, w.ca, [f"👑 3/6: <@{SAM}>", "5/6: @Alex"]))
+    await w.events.on_message(summary(w.b, w.cb, [f"👑 2/6: @Kim", f"X/6: <@{SAM}>"]))
+    assert await w.scores(A) == {(SAM, y): 3, (ALEX, y): 5}
+    assert await w.scores(B) == {(KIM, y): 2, (SAM, y): None}
+    assert [await w.count(g, "fails") for g in (A, B)] == [0, 1]
+    assert [await w.count(g, "crowns") for g in (A, B)] == [1, 1]
+
+    with gc.using(await gc.get_settings(w.pool, A)):
+        board = await generate_leaderboard_embed(w.bot, season="all")
+        crowns, _ = await generate_count_board_embed(
+            w.bot, "crowns", "t", "c", 0, "none", dict(season="all"), guild=w.a)
+    text = str(board.to_dict()) + str(crowns.to_dict())
+    assert "Sam" in text and "Alex" in text and "Kim" not in text and "Sam in B" not in text
+    # Balanced: exactly one board, and no "personal best" for a first ever game.
+    assert len(w.ca.sent) == 1 and "Leaderboard" in w.ca.sent[0].title
+
+    # The same summary twice changes nothing.
+    again = summary(w.a, w.ca, [f"👑 1/6: <@{ALEX}>"])
+    await w.events.on_message(again)
+    n = len(w.ca.sent)
+    await w.events.on_message(again)
+    assert len(w.ca.sent) == n
+
+
+async def check_simultaneous_servers_do_not_mix(w):
+    async def one(guild, channel, uid, day):
+        at = NOW - datetime.timedelta(days=day)
+        await w.events.on_message(summary(guild, channel, [f"4/6: <@{uid}>"], streak=99 - day, at=at))
+    # More at once than the pool has connections, each its own task as in discord.py.
+    await asyncio.gather(*(
+        asyncio.create_task(one(g, c, u, d))
+        for d in range(3, 13) for g, c, u in ((w.a, w.ca, ALEX), (w.b, w.cb, KIM))))
+    assert {u for u, n in await w.scores(A) if n < TODAY - 2} == {ALEX}
+    assert {u for u, n in await w.scores(B) if n < TODAY - 2} == {KIM}
+
+
+async def check_pasting(w):
+    sam, stranger = user(SAM, "Sam"), user(KIM, "Kim")
+    noon = NOW.replace(hour=11)
+
+    async def paste(guild, who, text):
+        m = Message(guild, w.ca if guild is w.a else w.cb, who, text, noon)
+        await w.events.on_message(m)
+        return m.reactions
+
+    comma = f"Wordle {TODAY // 1000},{TODAY % 1000:03d}"
+    assert await paste(w.a, sam, f"{comma} 4/6*\n\n⬛🟨") == ["✅"]
+    assert (await w.scores(A))[(SAM, TODAY)] == 4
+    assert (SAM, TODAY) not in await w.scores(B)
+    assert await paste(w.a, sam, f"{comma} 1/6") == [], "a second paste must not improve the first"
+    assert (await w.scores(A))[(SAM, TODAY)] == 4
+    assert await paste(w.a, stranger, "Wordle 100 1/6") == [], "old puzzles cannot be farmed"
+    assert await paste(w.a, user(5, "OtherBot", bot=True), f"{comma} 1/6") == []
+
+    # The home server stays admin-only, and says nothing.
+    home = Guild(HOME, [sam])
+    assert await paste(home, sam, f"{comma} 2/6") == []
+    assert (SAM, TODAY) not in await w.scores(HOME)
+    await paste(home, user(ALEX, "Alex", admin=True), f"{comma} 2/6")
+    assert (await w.scores(HOME))[(ALEX, TODAY)] == 2
+
+
+async def check_paste_only_server_gets_crowns_and_a_board(w):
+    gid, ch = 333, Channel(3)
+    w.channels[3] = ch
+    g = Guild(gid, [])
+    y = TODAY - 1
+    at = NOW - datetime.timedelta(hours=6)
+    for uid, n in ((SAM, 3), (ALEX, 4)):
+        await w.events.on_message(Message(g, ch, user(uid, f"P{uid % 10}"), f"Wordle {y} {n}/6", at))
+    with gc.using(await gc.get_settings(w.pool, gid)):
+        assert not await close_day(w.bot, NOW.replace(hour=9)), "too early"
+        assert await close_day(w.bot, NOW.replace(hour=12))
+        assert not await close_day(w.bot, NOW.replace(hour=13)), "only once"
+    assert await w.count(gid, "crowns") == 1 and await w.count(gid, "uncontended_crowns") == 1
+    assert len(ch.sent) == 1 and "Leaderboard" in ch.sent[0].title
+
+
+async def check_import(w):
+    gid = 444
+    g = Guild(gid, [user(SAM, "Sam"), user(ALEX, "Alex")])
+    ch = Channel(4)
+    old = NOW - datetime.timedelta(days=400)
+    n = TODAY - 401
+    day = datetime.timedelta(days=1)
+    ch.past = [
+        summary(g, ch, [f"3/6: <@{SAM}> @Alex"], 1, old),
+        # The Wordle app sometimes posts the next day early, the same evening.
+        summary(g, ch, [f"👑 2/6: <@{SAM}>"], 2, old + datetime.timedelta(hours=11)),
+        summary(g, ch, [f"👑 5/6: <@{ALEX}>"], 3, old + 2 * day),
+        Message(g, ch, user(ALEX, "Alex"), f"Wordle {n + 6} 3/6", old + 6 * day),
+        Message(g, ch, user(ALEX, "Alex"), "Wordle 50 1/6", old + 6 * day),
+        Message(g, ch, user(ALEX, "Alex"), "good morning", old + 7 * day),
+    ]
+    before_b = await w.scores(B)
+    with gc.using(await gc.get_settings(w.pool, gid)):
+        text = await import_history(w.bot, ch)
+        assert "added 5 scores" in text and "Skipped 1" in text, text
+        text = await import_history(w.bot, ch)
+        assert "added 0 scores" in text, text
+    assert await w.scores(gid) == {(SAM, n): 3, (ALEX, n): 3, (SAM, n + 1): 2,
+                                   (ALEX, n + 2): 5, (ALEX, n + 6): 3}
+    # Both tied on day one, then one winner on each of the other three days.
+    assert await w.count(gid, "crowns") == 5 and await w.count(gid, "uncontended_crowns") == 3
+    assert ch.sent == [], "importing must not post old results"
+    assert await w.scores(B) == before_b
+
+
+async def check_deleting_a_player(w):
+    a_before, b_before = await w.scores(A), await w.scores(B)
+    with gc.using(await gc.get_settings(w.pool, A)):
+        async with w.pool.acquire() as c:
+            await c.executemany(
+                "INSERT INTO period_awards (period_type, year, period, category, detail, metric) "
+                "VALUES ('quarter', 2026, $1, 'aces', $2, $3)",
+                [(1, f"<@{SAM}> ×2, <@{ALEX}>", 3), (2, f"<@{SAM}>", 1)])
+            await c.execute("INSERT INTO opt_outs (user_id) VALUES ($1)", SAM)
+            await delete_player(c, SAM)
+            aces = await c.fetch("SELECT detail, metric FROM period_awards WHERE category = 'aces'")
+        assert [tuple(r) for r in aces] == [(f"<@{ALEX}>", 1)]
+    assert await w.scores(A) == {k: v for k, v in a_before.items() if k[0] != SAM}
+    assert await w.scores(B) == b_before, "the same player's other server is untouched"
+
+    # Opted out: later summaries leave them out here, and only here.
+    at = NOW + datetime.timedelta(days=1)
+    await w.events.on_message(summary(w.a, w.ca, [f"👑 2/6: <@{SAM}> <@{ALEX}>"], 50, at))
+    assert not any(u == SAM for u, _ in await w.scores(A))
+    assert (ALEX, TODAY) in await w.scores(A)
+    with gc.using(await gc.get_settings(w.pool, A)):
+        async with w.pool.acquire() as c:
+            assert await c.fetchval("SELECT COUNT(*) FROM uncontended_crowns WHERE wordle_number = $1",
+                                    TODAY) == 0, "a shared crown is still shared"
+
+
+async def check_deleting_and_purging_servers(w):
+    b_before = await w.scores(B)
+    with gc.using(await gc.get_settings(w.pool, A)):
+        async with w.pool.acquire() as c:
+            await delete_guild(c)
+    assert await w.scores(A) == {} and await w.scores(B) == b_before
+
+    now = datetime.datetime.now(UTC)
+    await gc.update_settings(w.pool, B, left_at=now - datetime.timedelta(days=31))
+    await gc.update_settings(w.pool, HOME, left_at=now - datetime.timedelta(days=29))
+    assert await purge_departed_guilds(w.pool) == 1
+    owner = await asyncpg.connect(os.environ["TEST_ADMIN_DSN"].rsplit("/", 1)[0] + "/crownle_selftest")
+    left = {r[0] for r in await owner.fetch("SELECT DISTINCT guild_id FROM scores")}
+    assert B not in left and HOME in left, left
+    await owner.close()
+
+
+async def check_formats_and_days(_w):
+    assert find_result("Wordle 1,418 3/6*") == (1418, 3)
+    assert find_result("Wordle 1418 X/6") == (1418, None)
+    assert find_result("wordle 1.418 x/6") == (1418, None)
+    assert find_result("Wordle 987 6/6") == (987, 6)
+    assert find_result("Wordle 1,418 7/6") is None and find_result("I love Wordle") is None
+    d = datetime.date(2026, 11, 20)
+    n = (d - datetime.date(2021, 6, 19)).days
+    # 15 minutes after local midnight, from Hawaii to Sydney, with no timezone set.
+    for offset in (-10, -8, -5, 0, 3, 5.5, 9, 11):
+        local = datetime.datetime.combine(d, datetime.time(0, 15)) - datetime.timedelta(hours=offset)
+        with gc.using(gc.GuildSettings(guild_id=1)):
+            assert summary_local_date(local.replace(tzinfo=UTC)) == d, offset
+    with gc.using(gc.GuildSettings(guild_id=1, timezone="Pacific/Auckland")):
+        assert summary_local_date(datetime.datetime(2026, 11, 19, 11, 15, tzinfo=UTC)) == d
+    noon = datetime.datetime(2026, 11, 20, 12, tzinfo=UTC)
+    assert [is_timely(n + k, noon) for k in (-2, -1, 0, 1, 2)] == [False, True, True, True, False]
+
+
+async def main():
+    if not os.environ.get("TEST_ADMIN_DSN"):
+        print("skipped: TEST_ADMIN_DSN is not set")
+        return
+    async with World() as w:
+        # In file order: later checks build on the scores earlier ones recorded.
+        for name, fn in list(globals().items()):
+            if name.startswith("check_"):
+                # Its own task, like a real event, so the server in context can't leak.
+                await asyncio.create_task(fn(w))
+                print("ok ", name)
+    print("\nAll server isolation checks passed.")
+
+
+if __name__ == "__main__":
+    if sys.platform == "win32":
+        sys.stdout.reconfigure(encoding="utf-8")
+    asyncio.run(main())

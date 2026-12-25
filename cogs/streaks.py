@@ -72,7 +72,7 @@ class StreaksCog(commands.Cog):
                     results.append((user["username"], streak_count))
         if not results:
             await interaction.followup.send(
-                "🔥 No streaks yet — current era starts at Wordle #1777."
+                "🔥 No streaks yet."
             )
             return
         results.sort(key=lambda x: x[1], reverse=True)

@@ -15,14 +15,15 @@ from utils.range_filters import (
 # Row order top to bottom; None is an X/6 fail.
 ROWS = [(1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6"), (None, "X")]
 
-BACKGROUND = "#121213"
-GREY = "#3a3a3c"
-GREEN = "#538d4e"
-RED = "#c0392b"
+# Crownle's own palette. Deliberately not the green, yellow and grey of Wordle.
+BACKGROUND = "#1b1530"
+BAR = "#4a3f78"
+PEAK = "#e0a526"
+FAIL = "#c2476b"
 
 
 def render_distribution(counts, title, subtitle=None):
-    """PNG bytes of a Wordle-app style guess distribution.
+    """PNG bytes of a guess distribution chart.
 
     `counts` maps attempts (1-6, None for X) to a game count; missing keys are 0.
     Uses Figure directly rather than pyplot, which keeps global state and is not
@@ -37,7 +38,7 @@ def render_distribution(counts, title, subtitle=None):
     # Zero and tiny counts still get a stub wide enough to hold their number.
     widths = [max(v, top * 0.07) for v in values]
     colours = [
-        RED if key is None else GREEN if peak and v == peak else GREY
+        FAIL if key is None else PEAK if peak and v == peak else BAR
         for (key, _), v in zip(ROWS, values)
     ]
 
@@ -91,7 +92,7 @@ class DistributionCog(commands.Cog):
         month="Specific month to filter by (1–12); combined with year or current year",
         quarter="Specific quarter to show (uses current year if year is omitted; overrides month)",
         season="current season (default) or all for the full era",
-        era="current (Wordle #1777+, default), legacy (pre-#1777) or combined (both)",
+        era="current (default), legacy (before this server's current era) or combined",
     )
     @app_commands.choices(
         month=MONTH_CHOICES, era=ERA_CHOICES,
@@ -166,7 +167,7 @@ class DistributionCog(commands.Cog):
                 f"**{summary}**\n"
                 + " · ".join(f"{label}: {counts.get(key, 0)}" for key, label in ROWS)
             ),
-            color=0x538d4e,
+            color=0xE0A526,
         )
         embed.set_image(url="attachment://distribution.png")
 

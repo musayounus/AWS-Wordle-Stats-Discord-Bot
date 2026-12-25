@@ -1,23 +1,97 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-import datetime
-import re
-from zoneinfo import ZoneInfo
+import traceback
 
 import config
-from utils.user_resolver import (
-    add_user_to_cache,
-    extract_user_tokens,
-    resolve_user,
-)
 from utils.admin_helpers import (
+    current_wordle_number,
     reject_bad_wordle,
     sync_uncontended_for_wordle,
     validate_wordle_number,
     wordle_date_for_number,
 )
+from utils.guild_context import current, enter_guild, guild_lock
+from utils.parsing import (
+    SUMMARY_HEADER,
+    award_missing_crowns,
+    find_result,
+    is_timely,
+    record_summary,
+    safe_send,
+    store_score,
+    untracked_users,
+)
 from typing import Optional
+
+MAX_IMPORTS = 3          # at once, across all servers
+PROGRESS_EVERY = 2000    # messages
+
+
+async def import_history(bot, channel, progress=None):
+    """Record every Wordle result in a channel's history. Returns the closing message.
+
+    Safe to repeat: summaries already processed are skipped and recorded scores are
+    never replaced. Uses the same code as live summaries, so both number days alike.
+    """
+    seen = added = rejected = 0
+    async with bot.pg_pool.acquire() as conn:
+        banned, opted_out = await untracked_users(conn)
+
+    async for message in channel.history(limit=None, oldest_first=True):
+        seen += 1
+        if progress is not None and seen % PROGRESS_EVERY == 0:
+            try:
+                await progress.edit(content=f"📥 Importing… {seen:,} messages read, {added:,} scores added.")
+            except discord.HTTPException:
+                pass
+
+        if message.author.id == config.OFFICIAL_WORDLE_BOT_ID:
+            if SUMMARY_HEADER in (message.content or ""):
+                async with guild_lock(current().guild_id), bot.pg_pool.acquire() as conn:
+                    recorded = await record_summary(
+                        conn, message, overwrite=False, crown_fallback=True)
+                added += recorded[2] if recorded else 0
+            continue
+
+        found = None if message.author.bot else find_result(message.content)
+        if not found or message.author.id in banned or message.author.id in opted_out:
+            continue
+        wordle_number, attempts = found
+        if validate_wordle_number(wordle_number) or (
+            current().allow_paste and not is_timely(wordle_number, message.created_at)
+        ):
+            rejected += 1
+            continue
+        async with bot.pg_pool.acquire() as conn:
+            added += await store_score(
+                conn, message.author.id, message.author.display_name, wordle_number,
+                wordle_date_for_number(wordle_number), attempts, overwrite=False)
+
+    async with bot.pg_pool.acquire() as conn, conn.transaction():
+        if current().allow_paste:
+            await award_missing_crowns(conn, current_wordle_number() - 1)
+        # Rebuild uncontended_crowns from crowns (wordles with exactly one crown)
+        await conn.execute("DELETE FROM uncontended_crowns")
+        await conn.execute("""
+            INSERT INTO uncontended_crowns (user_id, username, wordle_number, date)
+            SELECT user_id, username, wordle_number, date FROM crowns
+            WHERE wordle_number IN (
+                SELECT wordle_number FROM crowns
+                GROUP BY wordle_number HAVING COUNT(*) = 1
+            )
+        """)
+        totals = [await conn.fetchval(f"SELECT COUNT(*) FROM {t}")
+                  for t in ("scores", "fails", "crowns", "uncontended_crowns")]
+
+    text = (
+        f"✅ Import complete. Read {seen:,} messages and added {added:,} scores.\n"
+        "This server now has {:,} scores, {:,} fails, {:,} crowns and {:,} uncontended "
+        "crowns. See `/leaderboard season:all`.".format(*totals)
+    )
+    if rejected:
+        text += f"\nSkipped {rejected:,} pasted result(s) that didn't match the day they were posted."
+    return text
 
 class _ResetConfirmView(discord.ui.View):
     """Confirm/cancel buttons for /reset_leaderboard. Only the invoker can press."""
@@ -46,6 +120,8 @@ class _ResetConfirmView(discord.ui.View):
         if await self._reject_non_invoker(interaction):
             return
         self._disable_all()
+        # Buttons skip the command tree's check, so name the server here.
+        await enter_guild(self.bot.pg_pool, interaction.guild_id)
         await interaction.response.edit_message(content="⏳ Resetting…", view=self)
         try:
             async with self.bot.pg_pool.acquire() as conn:
@@ -54,6 +130,7 @@ class _ResetConfirmView(discord.ui.View):
                 await conn.execute("DELETE FROM uncontended_crowns")
                 await conn.execute("DELETE FROM fails")
                 await conn.execute("DELETE FROM summary_log")
+                await conn.execute("DELETE FROM leaderboard_snapshots")
             await interaction.edit_original_response(content="✅ Leaderboard reset.", view=self)
         except Exception as e:
             await interaction.edit_original_response(content=f"❌ Reset failed: {e}", view=self)
@@ -81,29 +158,31 @@ class AdminCog(commands.Cog):
 
     def __init__(self, bot):
         self.bot = bot
+        self._importing = set()   # guild ids with an import in progress
 
     @app_commands.command(name="reset_leaderboard", description="(Admin-Only) Reset the Wordle leaderboard")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def resetleaderboard(self, interaction: discord.Interaction):
         view = _ResetConfirmView(self.bot, interaction.user.id)
         await interaction.response.send_message(
-            "⚠️ Reset the leaderboard? This wipes scores, fails, crowns, uncontended crowns, and summary_log.",
+            "⚠️ Reset this server's leaderboard? This permanently deletes every score, fail, crown "
+            "and rank in this server. Past award winners are kept.",
             view=view,
         )
         view.message = await interaction.original_response()
 
     @app_commands.command(name="ban_user", description="(Admin-Only) Ban a user from leaderboard and stats")
     @app_commands.describe(user="User to ban")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def banuser(self, interaction: discord.Interaction, user: discord.User):
         async with self.bot.pg_pool.acquire() as conn:
             try:
                 await conn.execute("""
                     INSERT INTO banned_users (user_id, username)
                     VALUES ($1, $2)
-                    ON CONFLICT (user_id) DO NOTHING
+                    ON CONFLICT (guild_id, user_id) DO NOTHING
                 """, user.id, user.display_name)
                 await interaction.response.send_message(f"🚫 {user.mention} has been banned.")
             except Exception as e:
@@ -111,8 +190,8 @@ class AdminCog(commands.Cog):
 
     @app_commands.command(name="unban_user", description="(Admin-Only) Unban a previously banned user")
     @app_commands.describe(user="User to unban")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def unbanuser(self, interaction: discord.Interaction, user: discord.User):
         async with self.bot.pg_pool.acquire() as conn:
             try:
@@ -139,8 +218,8 @@ class AdminCog(commands.Cog):
             app_commands.Choice(name="X (fail)", value="X"),
         ],
     )
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def add_scores(
         self,
         interaction: discord.Interaction,
@@ -161,7 +240,7 @@ class AdminCog(commands.Cog):
                 """
                 INSERT INTO scores (user_id, username, wordle_number, date, attempts)
                 VALUES ($1, $2, $3, $4, $5)
-                ON CONFLICT (user_id, wordle_number) DO UPDATE
+                ON CONFLICT (guild_id, user_id, wordle_number) DO UPDATE
                 SET attempts = $5, username = $2
                 """,
                 user.id, user.display_name, wordle_number, date, attempts_val,
@@ -171,7 +250,7 @@ class AdminCog(commands.Cog):
                     """
                     INSERT INTO fails (user_id, username, wordle_number, date)
                     VALUES ($1, $2, $3, $4)
-                    ON CONFLICT (user_id, wordle_number) DO NOTHING
+                    ON CONFLICT (guild_id, user_id, wordle_number) DO NOTHING
                     """,
                     user.id, user.display_name, wordle_number, date,
                 )
@@ -215,8 +294,8 @@ class AdminCog(commands.Cog):
 
     @app_commands.command(name="remove_scores", description="(Admin-Only) Remove a Wordle score for a user")
     @app_commands.describe(user="User to adjust", wordle_number="Wordle number")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def remove_scores(
         self,
         interaction: discord.Interaction,
@@ -246,217 +325,42 @@ class AdminCog(commands.Cog):
         )
 
     @app_commands.command(name="import", description="(Admin-Only) Import Wordle scores from past messages in this channel")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def import_scores(self, interaction: discord.Interaction):
-        await interaction.response.send_message("⏳ Scanning channel messages for Wordle scores...")
-        count = 0
-        fail_count = 0
-        crown_count = 0
-        uc_count = 0
-        reject_count = 0
         channel = interaction.channel
-        wordle_start = datetime.date(2021, 6, 19)
-        import_cache: dict = {}
+        perms = channel.permissions_for(interaction.guild.me)
+        if not (perms.view_channel and perms.read_message_history and perms.send_messages):
+            await interaction.response.send_message(
+                "❌ I need View Channel, Read Message History and Send Messages here to import.",
+                ephemeral=True)
+            return
+        if interaction.guild_id in self._importing:
+            await interaction.response.send_message(
+                "⏳ An import is already running in this server.", ephemeral=True)
+            return
+        if len(self._importing) >= MAX_IMPORTS:
+            await interaction.response.send_message(
+                "⏳ I'm busy importing for other servers. Please try again in a few minutes.",
+                ephemeral=True)
+            return
 
-        # Chain anchor for summary processing: seed from any existing
-        # summary_log rows so re-runs interleave correctly. Reset wipes this
-        # table, so a fresh import starts with None.
-        async with self.bot.pg_pool.acquire() as conn:
-            last_summary_wordle = await conn.fetchval(
-                "SELECT MAX(wordle_number) FROM summary_log"
-            )
-
-        async for message in channel.history(limit=None, oldest_first=True):
-            content = message.content
-
-            # Direct manual submissions
-            m = re.search(r'Wordle\s+(\d+)\s+(\d|X)/6', content, re.IGNORECASE)
-            if m:
-                if message.author.bot or message.author.display_name.lower() in ("wordle bot", "wordle"):
-                    continue
-                wn = int(m.group(1))
-                if validate_wordle_number(wn):
-                    reject_count += 1
-                    continue
-                raw = m.group(2).upper()
-                attempts = None if raw == "X" else int(raw)
-                date = message.created_at.date()
-                async with self.bot.pg_pool.acquire() as conn:
-                    try:
-                        await conn.execute("""
-                            INSERT INTO scores (user_id, username, wordle_number, date, attempts)
-                            VALUES ($1, $2, $3, $4, $5)
-                            ON CONFLICT (user_id, wordle_number) DO NOTHING
-                        """, message.author.id, message.author.display_name, wn, date, attempts)
-                        count += 1
-                        if attempts is None:
-                            await conn.execute("""
-                                INSERT INTO fails (user_id, username, wordle_number, date)
-                                VALUES ($1, $2, $3, $4)
-                                ON CONFLICT (user_id, wordle_number) DO NOTHING
-                            """, message.author.id, message.author.display_name, wn, date)
-                            fail_count += 1
-                    except:
-                        pass
-                continue
-
-            # Summary messages — only from the official Wordle Discord app
-            if "Here are yesterday's results:" in content:
-                if message.author.id != config.OFFICIAL_WORDLE_BOT_ID:
-                    continue
-                local_date = message.created_at.astimezone(ZoneInfo(config.WORDLE_TZ)).date()
-                tentative_date = local_date - datetime.timedelta(days=1)
-                tentative_wn = (tentative_date - wordle_start).days
-
-                # Chain: second summary on same KSA day represents next wordle.
-                if last_summary_wordle is not None and tentative_wn <= last_summary_wordle:
-                    wn = last_summary_wordle + 1
-                    date = wordle_start + datetime.timedelta(days=wn)
-                else:
-                    wn = tentative_wn
-                    date = tentative_date
-
-                streak_match = re.search(r"(\d+)\s*day streak", content)
-                group_streak = int(streak_match.group(1)) if streak_match else None
-
-                lines = content.strip().splitlines()
-                pattern = re.compile(r"(\d|X)/6:\s+(.*)")
-
-                async with self.bot.pg_pool.acquire() as conn:
-                    already = await conn.fetchval(
-                        "SELECT wordle_number FROM summary_log WHERE message_id = $1",
-                        message.id,
-                    )
-                    if already is not None:
-                        last_summary_wordle = max(last_summary_wordle or already, already)
-                        continue
-
-                    for user in message.mentions:
-                        add_user_to_cache(import_cache, user)
-
-                    results = []
-                    for line in lines:
-                        mm = pattern.search(line)
-                        if not mm:
-                            continue
-                        raw = mm.group(1).upper()
-                        attempts = None if raw == "X" else int(raw)
-                        section = mm.group(2)
-                        for token in extract_user_tokens(section):
-                            uid, uname = await resolve_user(
-                                message.guild, token, cache=import_cache, conn=conn
-                            )
-                            if uid is None:
-                                continue
-                            results.append((uid, uname, attempts))
-
-                    crown_tokens = []
-                    for line in lines:
-                        if line.startswith("👑"):
-                            for token in extract_user_tokens(line):
-                                uid, uname = await resolve_user(
-                                    message.guild, token, cache=import_cache, conn=conn
-                                )
-                                if uid is None:
-                                    continue
-                                crown_tokens.append((uid, uname))
-
-                    # Insert scores and fails
-                    for uid, uname, att in results:
-                        try:
-                            await conn.execute("""
-                                INSERT INTO scores (user_id, username, wordle_number, date, attempts)
-                                VALUES ($1, $2, $3, $4, $5)
-                                ON CONFLICT (user_id, wordle_number) DO NOTHING
-                            """, uid, uname, wn, date, att)
-                            count += 1
-                            if att is None:
-                                await conn.execute("""
-                                    INSERT INTO fails (user_id, username, wordle_number, date)
-                                    VALUES ($1, $2, $3, $4)
-                                    ON CONFLICT (user_id, wordle_number) DO NOTHING
-                                """, uid, uname, wn, date)
-                                fail_count += 1
-                        except:
-                            pass
-
-                    # Crowns: prefer explicit 👑 lines, otherwise fall back to best score
-                    if crown_tokens:
-                        top_users = crown_tokens
-                    else:
-                        best = min((r[2] for r in results if r[2] is not None), default=None)
-                        top_users = [(uid, uname) for uid, uname, a in results if a == best]
-                    for uid, uname in top_users:
-                        try:
-                            await conn.execute("""
-                                INSERT INTO crowns (user_id, username, wordle_number, date)
-                                VALUES ($1, $2, $3, $4)
-                                ON CONFLICT DO NOTHING
-                            """, uid, uname, wn, date)
-                            crown_count += 1
-                        except:
-                            pass
-
-                    # Uncontended crowns — only increment if crown was actually new
-                    if len(top_users) == 1:
-                        existing = await conn.fetchval(
-                            "SELECT 1 FROM crowns WHERE user_id = $1 AND wordle_number = $2",
-                            top_users[0][0], wn
-                        )
-                        if existing:
-                            uc_count += 1
-
-                    await conn.execute(
-                        """
-                        INSERT INTO summary_log (message_id, posted_at, wordle_number, group_streak)
-                        VALUES ($1, $2, $3, $4)
-                        ON CONFLICT (message_id) DO NOTHING
-                        """,
-                        message.id, message.created_at, wn, group_streak,
-                    )
-                    last_summary_wordle = wn
-
-        # Rebuild uncontended_crowns from crowns (wordles with exactly one crown)
-        async with self.bot.pg_pool.acquire() as conn:
-            await conn.execute("DELETE FROM uncontended_crowns")
-            await conn.execute("""
-                INSERT INTO uncontended_crowns (user_id, username, wordle_number, date)
-                SELECT user_id, username, wordle_number, date FROM crowns
-                WHERE wordle_number IN (
-                    SELECT wordle_number FROM crowns
-                    GROUP BY wordle_number HAVING COUNT(*) = 1
-                )
-            """)
-
-        # Cleanup and rebuild fails from scores to keep tables consistent
-        async with self.bot.pg_pool.acquire() as conn:
-            await conn.execute("""
-                DELETE FROM scores
-                WHERE LOWER(username) IN ('wordle bot', 'wordle')
-            """)
-            await conn.execute("DELETE FROM fails")
-            await conn.execute("""
-                INSERT INTO fails (user_id, username, wordle_number, date)
-                SELECT DISTINCT ON (user_id, wordle_number)
-                       user_id, username, wordle_number, date
-                FROM scores
-                WHERE attempts IS NULL
-                ORDER BY user_id, wordle_number, date
-            """)
-
-            real_scores = await conn.fetchval("SELECT COUNT(*) FROM scores")
-            real_fails = await conn.fetchval("SELECT COUNT(*) FROM fails")
-            real_crowns = await conn.fetchval("SELECT COUNT(*) FROM crowns")
-            real_uc = await conn.fetchval("SELECT COUNT(*) FROM uncontended_crowns")
-
-        summary = (
-            f"✅ Import complete. {real_scores} scores, {real_fails} fails, "
-            f"{real_crowns} crowns, {real_uc} uncontended crowns."
-        )
-        if reject_count:
-            summary += f" Rejected {reject_count} out-of-range wordle numbers."
-        await interaction.followup.send(summary)
+        self._importing.add(interaction.guild_id)
+        try:
+            await interaction.response.send_message(
+                "⏳ Reading this channel's history. I'll post the result here.", ephemeral=True)
+            # An ordinary message, because the reply to a command can only be edited
+            # for 15 minutes and a long history takes longer than that.
+            progress = await channel.send("📥 Importing past Wordle results…")
+            try:
+                summary = await import_history(self.bot, channel, progress)
+            except Exception:
+                print(f"❌ Import failed:\n{traceback.format_exc()}", flush=True)
+                summary = ("❌ The import stopped early. Everything read so far is saved, "
+                           "and running `/import` again picks up the rest.")
+            await safe_send(channel, summary)
+        finally:
+            self._importing.discard(interaction.guild_id)
 
     @app_commands.command(name="add_crowns", description="(Admin-Only) Award a crown to a user for a specific Wordle")
     @app_commands.describe(
@@ -475,8 +379,8 @@ class AdminCog(commands.Cog):
             app_commands.Choice(name="X (fail)", value="X"),
         ],
     )
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def add_crowns(
         self,
         interaction: discord.Interaction,
@@ -507,7 +411,7 @@ class AdminCog(commands.Cog):
                     """
                     INSERT INTO scores (user_id, username, wordle_number, date, attempts)
                     VALUES ($1, $2, $3, $4, $5)
-                    ON CONFLICT (user_id, wordle_number) DO UPDATE
+                    ON CONFLICT (guild_id, user_id, wordle_number) DO UPDATE
                     SET attempts = $5, username = $2
                     """,
                     user.id, user.display_name, wordle_number, date, attempts_val,
@@ -517,7 +421,7 @@ class AdminCog(commands.Cog):
                         """
                         INSERT INTO fails (user_id, username, wordle_number, date)
                         VALUES ($1, $2, $3, $4)
-                        ON CONFLICT (user_id, wordle_number) DO NOTHING
+                        ON CONFLICT (guild_id, user_id, wordle_number) DO NOTHING
                         """,
                         user.id, user.display_name, wordle_number, date,
                     )
@@ -550,8 +454,8 @@ class AdminCog(commands.Cog):
 
     @app_commands.command(name="remove_crowns", description="(Admin-Only) Remove a user's crown for a specific Wordle")
     @app_commands.describe(user="User to adjust", wordle_number="Wordle number")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def remove_crowns(
         self,
         interaction: discord.Interaction,
@@ -585,8 +489,8 @@ class AdminCog(commands.Cog):
 
     @app_commands.command(name="void_wordle", description="(Admin-Only) Void a Wordle day — results won't count for anyone")
     @app_commands.describe(wordle_number="Wordle number to void", reason="Why this day is being voided (optional)")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def void_wordle(
         self,
         interaction: discord.Interaction,
@@ -600,7 +504,7 @@ class AdminCog(commands.Cog):
                 """
                 INSERT INTO voided_wordles (wordle_number, reason)
                 VALUES ($1, $2)
-                ON CONFLICT (wordle_number) DO UPDATE SET reason = EXCLUDED.reason
+                ON CONFLICT (guild_id, wordle_number) DO UPDATE SET reason = EXCLUDED.reason
                 """,
                 wordle_number, reason,
             )
@@ -612,8 +516,8 @@ class AdminCog(commands.Cog):
 
     @app_commands.command(name="unvoid_wordle", description="(Admin-Only) Un-void a Wordle day — results count again")
     @app_commands.describe(wordle_number="Wordle number to un-void")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def unvoid_wordle(self, interaction: discord.Interaction, wordle_number: int):
         async with self.bot.pg_pool.acquire() as conn:
             existed = await conn.fetchval(
@@ -656,8 +560,8 @@ class AdminCog(commands.Cog):
         wordle_number="Wordle number",
         reason="Why this result is being voided (optional)",
     )
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def void_user_wordle(
         self,
         interaction: discord.Interaction,
@@ -672,7 +576,7 @@ class AdminCog(commands.Cog):
                 """
                 INSERT INTO voided_user_wordles (user_id, wordle_number, reason)
                 VALUES ($1, $2, $3)
-                ON CONFLICT (user_id, wordle_number) DO UPDATE SET reason = EXCLUDED.reason
+                ON CONFLICT (guild_id, user_id, wordle_number) DO UPDATE SET reason = EXCLUDED.reason
                 """,
                 user.id, wordle_number, reason,
             )
@@ -685,8 +589,8 @@ class AdminCog(commands.Cog):
 
     @app_commands.command(name="unvoid_user_wordle", description="(Admin-Only) Restore one user's voided Wordle result")
     @app_commands.describe(user="User to restore", wordle_number="Wordle number")
-    @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def unvoid_user_wordle(
         self,
         interaction: discord.Interaction,
