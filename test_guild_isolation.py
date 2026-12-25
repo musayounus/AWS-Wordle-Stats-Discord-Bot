@@ -185,7 +185,7 @@ async def check_home_server_keeps_its_rows_and_settings(w):
 async def check_same_player_same_puzzle_two_servers(w):
     y = TODAY - 1
     await w.events.on_message(summary(w.a, w.ca, [f"👑 3/6: <@{SAM}>", "5/6: @Alex"]))
-    await w.events.on_message(summary(w.b, w.cb, [f"👑 2/6: @Kim", f"X/6: <@{SAM}>"]))
+    await w.events.on_message(summary(w.b, w.cb, ["👑 2/6: @Kim", f"X/6: <@{SAM}>"]))
     assert await w.scores(A) == {(SAM, y): 3, (ALEX, y): 5}
     assert await w.scores(B) == {(KIM, y): 2, (SAM, y): None}
     assert [await w.count(g, "fails") for g in (A, B)] == [0, 1]

@@ -1,4 +1,5 @@
 import asyncpg
+import config
 from aws.secrets import get_rds_credentials
 from config import RDS_HOST, RDS_DBNAME, RDS_PORT
 from utils.guild_context import current_guild_id
@@ -27,7 +28,10 @@ async def bind_guild(conn):
 
 
 async def create_db_pool():
-    """Create and return an asyncpg connection pool to RDS."""
+    """Create and return the asyncpg connection pool."""
+    if getattr(config, "DATABASE_URL", None):
+        return await asyncpg.create_pool(
+            config.DATABASE_URL, min_size=1, max_size=10, setup=bind_guild)
     username, _ = get_rds_credentials()
     pool = await asyncpg.create_pool(
         user=username,

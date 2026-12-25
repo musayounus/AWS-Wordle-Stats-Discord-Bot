@@ -19,17 +19,30 @@ cd "$REPO"
 git fetch -q origin
 OLD=$(git rev-parse HEAD)
 sudo -n true
+[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes in $REPO"; exit 1; }
 free_mb=$(df --output=avail -m / | tail -1)
 [ "$free_mb" -gt 500 ] || { echo "only ${free_mb} MB free"; exit 1; }
+
+# One transaction: either the whole backup is back, or nothing was touched.
+restore() {
+    {
+        echo 'DROP SCHEMA public CASCADE;'
+        echo 'CREATE SCHEMA public AUTHORIZATION pg_database_owner;'
+        echo 'GRANT ALL ON SCHEMA public TO wordleadmin;'
+        echo 'SET ROLE wordleadmin;'
+        sudo -u postgres pg_restore --no-owner --no-acl -n public -f - < "$1" |
+            grep -vE '^(CREATE SCHEMA public;|COMMENT ON SCHEMA public|SET transaction_timeout)'
+    } | (cd / && sudo -u postgres psql -q -v ON_ERROR_STOP=1 --single-transaction -d "$DB" >/dev/null)
+}
 
 rollback() {
     trap - ERR
     echo "!! FAILED: restoring $OLD and $SAFE"
     sudo systemctl stop wordle-bot.service || true
-    git checkout -q "$OLD"
-    if [ -s "$SAFE" ]; then
-        sudo -u postgres psql -q -d "$DB" -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION wordleadmin;'
-        sudo -u postgres pg_restore --no-owner --role=wordleadmin -d "$DB" < "$SAFE" || true
+    git reset -q --hard "$OLD"
+    # $SAFE only exists once the dump has finished and been checked.
+    if [ -f "$SAFE" ]; then
+        restore "$SAFE" || { echo "!! RESTORE FAILED: bot left stopped, backup is $SAFE"; exit 2; }
     fi
     sudo systemctl start wordle-bot.service
     echo "!! Rolled back."
@@ -39,11 +52,13 @@ trap rollback ERR
 
 echo "== stop and back up"
 sudo systemctl stop wordle-bot.service
-(cd / && sudo -u postgres pg_dump -Fc --no-acl "$DB") > "$SAFE"
-sudo -u postgres pg_restore --list < "$SAFE" | grep -c 'TABLE DATA'
+(cd / && sudo -u postgres pg_dump -Fc --no-acl "$DB") > "$SAFE.partial"
+tables=$(sudo -u postgres pg_restore --list < "$SAFE.partial" | grep -c 'TABLE DATA')
+[ "$tables" -ge 11 ]
+mv "$SAFE.partial" "$SAFE"
 
 echo "== code and schema"
-git checkout -q "$REF"
+git merge -q --ff-only "$REF"
 $PY -m pip install -q --user -r requirements.txt
 $PY -m compileall -q bot.py config.py utils cogs db aws
 $PY -m db.migrate "$HOME_GUILD"
@@ -67,6 +82,6 @@ for _ in $(seq 1 30); do
 done
 grep -q "Slash commands synced" <<<"$new"
 grep -q "Heartbeat" <<<"$new"
-! grep -q "Failed loading" <<<"$new"
+[ "$(grep -c "Failed loading" <<<"$new")" -eq 0 ]
 trap - ERR
 echo "== done. Backup kept at $SAFE"

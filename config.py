@@ -73,6 +73,8 @@ RDS_SECRET_ARN   = os.getenv("RDS_SECRET_ARN")
 RDS_HOST         = os.getenv("RDS_HOST")
 RDS_DBNAME       = os.getenv("RDS_DBNAME", "postgres")
 RDS_PORT         = int(os.getenv("RDS_PORT", 5432))
+# Set to connect straight to a database without AWS, e.g. for local development.
+DATABASE_URL     = os.getenv("DATABASE_URL")
 
 # ── Bot Intents ───────────────────────────────────────────────────────────────
 INTENTS = discord.Intents.default()
