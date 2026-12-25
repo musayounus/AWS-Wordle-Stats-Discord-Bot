@@ -4,6 +4,7 @@ Images referenced by the root `README.md`.
 
 | File | What it shows | Status |
 |---|---|---|
+| `logo.png` | Crownle logo | in place |
 | `leaderboard.png` | `/leaderboard` with ⬆️⬇️ rank movement | in place |
 | `distribution.png` | `/distribution` server-wide chart | in place |
 | `awards.png` | `/quarterly_champions` award embed | in place |

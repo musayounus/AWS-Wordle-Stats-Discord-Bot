@@ -1,8 +1,10 @@
 <div align="center">
 
-# 🟩 Wordle Leaderboard Bot
+<img src="docs/logo.png" alt="Crownle logo" width="120">
 
-**A season-based competitive ranking system for Wordle, running 24/7 on AWS.**
+# Crownle
+
+**Leaderboards, streaks and seasonal awards for your Discord server's daily Wordle, running 24/7 on AWS.**
 
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![discord.py](https://img.shields.io/badge/discord.py-2.x-5865F2?logo=discord&logoColor=white)](https://discordpy.readthedocs.io/)
@@ -17,10 +19,11 @@
 My Discord server has played Wordle together every day for years. This bot turned that
 habit into a league: it reads scores straight out of chat, ranks everyone by average
 attempts, tracks streaks and daily wins, and hands out quarterly and yearly awards —
-all without anyone typing a score twice.
+all without anyone typing a score twice. It started in one server and now serves any
+number of them, each with its own private leaderboard.
 
 Scores arrive three ways: the official Wordle app's `/share`, its daily results
-summary, or a plain `Wordle 1418 3/6` message. The bot parses all three, resolves
+summary, or a pasted `Wordle 1,418 3/6`. The bot parses all three, resolves
 mentions and display names to real Discord users, and stores everything in PostgreSQL
 17 on AWS.
 
@@ -32,13 +35,16 @@ mentions and display names to real Discord users, and stores everything in Postg
 
 ## Highlights
 
+- **Isolated by the database, not by discipline.** Every server's rows sit behind
+  PostgreSQL row-level security, so a query that forgets to filter returns nothing
+  rather than another server's scores.
 - **Seasons that reset without deleting anything.** Every board is a query window, so a
   new quarter starts standings fresh while the full history stays queryable.
 - **Drift-proof puzzle numbering.** A summary posted after midnight used to push the
   Wordle number forward a day at a time; it once drifted five days. Now the number is
   anchored on the play date and capped so it can never run ahead of reality.
 - **Idempotent ingestion.** Replays, edits and duplicate summaries converge on the same
-  rows — every write is an upsert keyed on `(user_id, wordle_number)`.
+  rows — every write is an upsert keyed on the server, player and puzzle.
 - **Ranked by more than average.** Crowns for daily wins, uncontended crowns for solo
   wins, streaks, fails, rank-change arrows, and a weighted composite champion score.
 - **Corrections without data loss.** Bad days are *voided* — globally or per user —
@@ -63,15 +69,17 @@ mentions and display names to real Discord users, and stores everything in Postg
 | `/award_winners` | Players ranked by total awards won |
 | `/voided_wordles` · `/voided_user_wordles` | Which days don't count, and for whom |
 | `/help` · `/banned_users` | Command reference · current exclusions |
+| `/delete_my_data` · `/track_me` | Delete your data and opt out · opt back in |
 
 Most boards accept `era`, `season`, `year`, `month`, `quarter` and `min_games` to slice
 any window of history.
 
 <details>
-<summary><b>Admin commands</b> (14 — data management, admin-gated)</summary>
+<summary><b>Admin commands</b> (15 — need Manage Server)</summary>
 
 | Command | Purpose |
 |---|---|
+| `/setup` | Post channel, timezone, how much to post, and who may paste results |
 | `/add_scores` · `/remove_scores` | Set or delete one player's result for a puzzle |
 | `/add_fails` · `/remove_fails` | Adjust `X/6` records directly |
 | `/add_crowns` · `/remove_crowns` | Award or revoke a daily win |
@@ -79,18 +87,53 @@ any window of history.
 | `/void_user_wordle` · `/unvoid_user_wordle` | Void one player's result |
 | `/ban_user` · `/unban_user` | Exclude a user from every board |
 | `/import` | Backfill scores from a channel's message history |
-| `/reset_leaderboard` | Hard wipe — rarely needed, since seasons reset by window |
+| `/reset_leaderboard` | Hard wipe of this server — rarely needed, since seasons reset by window |
 
 </details>
 
 ## Core concepts
+
+### One database, many servers
+
+Every table carries a `guild_id`, and row-level security hides all rows but the current
+server's. The server being served lives in a `ContextVar`
+([`utils/guild_context.py`](utils/guild_context.py)), set once per command or event. The
+pool passes it to PostgreSQL each time it hands out a connection
+([`db/pool.py`](db/pool.py)):
+
+```sql
+CREATE POLICY guild_isolation ON scores
+    USING (guild_id = NULLIF(current_setting('app.guild_id', true), '')::bigint);
+```
+
+The alternative was a `WHERE guild_id = …` in every query, around two hundred of them,
+where a single omission leaks one community's data into another. Here the omission is
+harmless: with no server set, reads match nothing and writes fail. `guild_id` also
+defaults to the current server, so the queries that existed before didn't have to change.
+
+Before the switch, old and new code were run side by side on a copy of the original
+server's data. Every post and stored row from 40 simulated days matched line for line.
+
+[`test_guild_isolation.py`](test_guild_isolation.py) proves it against a real PostgreSQL:
+the same player and puzzle in two servers, twenty summaries processed at once, and
+imports, deletions and purges that must touch only one side.
+
+### No setup needed
+
+A new server works from its first message. The one thing it would need to know is its
+timezone, because "yesterday's results" means nothing without one. The Wordle app posts
+shortly after local midnight, so the nearest midnight gives the day away. Checked against
+the first 621 summaries recorded, it was right 620 times. `/setup` can pin a timezone.
+
+Servers that paste results instead of using the app never get a daily summary, so the bot
+closes their day itself: crowns, ranks, the leaderboard post and any awards that are due.
 
 ### Boards are query windows, not tables
 
 Nothing is ever deleted to "reset" a leaderboard. Every board composes its `WHERE`
 clause from shared filters in [`utils/range_filters.py`](utils/range_filters.py):
 
-- **Era** — `build_era_filter()`. Puzzles at or above the era cutover are current;
+- **Era** — `build_era_filter()`. Puzzles at or above a server's era start are current;
   earlier ones are reachable with `era=legacy`, and `era=combined` counts both.
 - **Season** — `build_window_filter()`. The default board shows the quarter in
   progress, so standings start fresh every three months. `season=all` restores the
@@ -118,13 +161,15 @@ The current numbering ([`utils/parsing.py`](utils/parsing.py)) is anchored three
 ### Three ingestion paths, one idempotent pipeline
 
 [`cogs/events.py`](cogs/events.py) routes every message by priority — daily summary,
-Wordle app `/share` embed, then admin-typed text. Each path converges on the same
-writes:
+Wordle app `/share`, then pasted text. Each path converges on the same writes, and
+`/import` replays a channel's history through the very same code:
 
 - Summaries are gated on the official app's user ID, so nobody can fake one, and logged
   by `message_id` in `summary_log` so reprocessing is a no-op.
-- Scores upsert on `(user_id, wordle_number)`; crowns and bans use
+- Scores upsert on `(guild_id, user_id, wordle_number)`; crowns and bans use
   `ON CONFLICT DO NOTHING`.
+- Pasted results only count for a puzzle that is live, and only the first one counts, so
+  nobody can farm old puzzles or improve a score by pasting again.
 - Summary lines are messy — multiple players per line, display names with spaces, a mix
   of mentions and plain text. [`utils/user_resolver.py`](utils/user_resolver.py)
   resolves them to real members and reports anything it can't match instead of guessing.
@@ -189,28 +234,35 @@ flowchart LR
 ```
 bot.py                  entry point — pool, cog discovery, command sync
 config.py               all env-based configuration
-cogs/                   one Cog per feature domain (11 of them)
+cogs/                   one Cog per feature domain (13 of them)
   events.py             on_message routing to the parsers
+  server.py             joining, /setup, daily close-out, data retention
+  privacy.py            /delete_my_data, /track_me
   leaderboard.py        /leaderboard, /stats
   admin.py              data management commands
   ...
 utils/
+  guild_context.py      which server is being served, and its settings
   parsing.py            score + summary parsing, streak calculation
   range_filters.py      shared era / date / season SQL windows
   awards.py             quarterly and yearly award computation
   leaderboard.py        ranking queries and embed rendering
   user_resolver.py      names and mentions to Discord users
   admin_helpers.py      void SQL, puzzle-number arithmetic
-db/pool.py              asyncpg pool over SSL
+db/
+  migrations/           versioned schema, applied by migrate.py
+  pool.py               asyncpg pool that binds each connection to a server
+  backup.py             nightly dump to S3
+ops/                    upgrade script with automatic rollback, log rotation
 aws/secrets.py          DB credentials from Secrets Manager
 ```
 
 ## Data model
 
-Eleven tables in PostgreSQL 17. Every one is keyed so that re-processing a message is
-harmless:
+Twelve tables in PostgreSQL 17 behind row-level security, plus `guild_settings`. Every key
+starts with `guild_id`, and is chosen so that re-processing a message is harmless:
 
-| Table | Key | Notes |
+| Table | Key, after `guild_id` | Notes |
 |---|---|---|
 | `scores` | `(user_id, wordle_number)` | `attempts` is `NULL` for an `X/6` fail |
 | `fails` | `(user_id, wordle_number)` | Dedicated fail tracking |
@@ -223,6 +275,7 @@ harmless:
 | `period_awards` | `(period_type, year, period, category)` | Quarterly and yearly awards |
 | `leaderboard_snapshots` | `(wordle_number, user_id)` | Powers the ▲▼ rank arrows |
 | `summary_log` | `message_id` | Makes summary processing idempotent |
+| `opt_outs` | `user_id` | Players who asked not to be tracked |
 
 Every board query excludes banned users and honours both void tables through a single
 shared `NOT_VOIDED_SQL` fragment, so a new board can't accidentally forget either rule.
@@ -248,11 +301,12 @@ which matters because two gateway connections would double-process every message
 stdout is appended to `/var/log/wordle-bot/bot.log` and shipped to CloudWatch Logs.
 
 **PostgreSQL** — version 17, listening on `localhost` only with SCRAM authentication and
-TLS. The bot connects with `ssl="require"` through an `asyncpg` pool of 1–5 connections
+TLS. The bot connects with `ssl="require"` through an `asyncpg` pool of 1–10 connections
 ([`db/pool.py`](db/pool.py)), created once in `setup_hook` and shared by every cog.
 
 **S3 backups** — a systemd timer runs `pg_dump` every night and uploads the archive to a
-private bucket that expires objects after 14 days.
+private bucket that expires objects after 14 days. The bot's own database role can't take
+one: row-level security applies to it too.
 
 **Secrets Manager** — the database username and password are fetched with `boto3`
 using the EC2 instance role ([`aws/secrets.py`](aws/secrets.py)), re-read for every
@@ -286,15 +340,19 @@ Create a `.env` with:
 DISCORD_BOT_TOKEN=...      # bot token
 RDS_SECRET_ARN=...         # Secrets Manager ARN holding the DB credentials
 RDS_HOST=...               # PostgreSQL host
-# optional: AWS_REGION, RDS_DBNAME, RDS_PORT, WORDLE_TZ,
-#           CURRENT_ERA_START_WORDLE, MONTHLY_MIN_GAMES, TESTING_MODE
+# optional: AWS_REGION, RDS_DBNAME, RDS_PORT, TESTING_MODE
 ```
 
-Every tunable — era cutover, season start, attendance floors, champion weights — is an
-environment variable in [`config.py`](config.py), so there are no magic numbers buried
-in queries.
+To run it without AWS, set `DATABASE_URL=postgres://user:password@localhost/crownle`
+instead of the `RDS_*` values. The role must own the database and must not be a superuser,
+because superusers bypass row-level security.
+
+Global tunables — season start, attendance floor, champion weights — are environment
+variables in [`config.py`](config.py). Everything a server might want to change is in
+`guild_settings`.
 
 ```bash
+python -m db.migrate      # create or update the schema
 python bot.py
 ```
 
@@ -307,13 +365,16 @@ sudo tail -f /var/log/wordle-bot/bot.log
 
 ## Tests
 
-Dependency-free assertion scripts — no framework, no fixtures, no database:
+Dependency-free assertion scripts, no framework. Only the isolation test needs a database:
 
 ```bash
 python test_seasons.py           # season cutover, quarter rollover, filter precedence
 python test_awards_fields.py     # one award table drives both award surfaces
 python test_distribution.py      # chart binning, empty buckets, all-fails
 python test_help_fields.py       # /help stays under Discord's 1024-char field cap
+python test_commands.py          # every command fits Discord's limits and is gated right
+TEST_ADMIN_DSN=postgres://postgres:pw@localhost/postgres \
+  python test_guild_isolation.py # two servers, one database, nothing crosses
 python utils/user_resolver.py    # name and mention resolution self-check
 ```
 
@@ -322,6 +383,6 @@ wrong and the monthly recap silently reports a partial month.
 
 ## License
 
-[MIT](LICENSE). Wordle is a trademark of The New York Times; this is an unaffiliated
-hobby project. Built with [discord.py](https://github.com/Rapptz/discord.py) and
+[MIT](LICENSE). Wordle is a trademark of The New York Times Company. Crownle is an
+independent hobby project, not affiliated with or endorsed by The New York Times. Built with [discord.py](https://github.com/Rapptz/discord.py) and
 [asyncpg](https://github.com/MagicStack/asyncpg).

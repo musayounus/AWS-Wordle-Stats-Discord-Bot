@@ -1,0 +1,5 @@
+title: Crownle
+description: Leaderboards, streaks and awards for your server's daily Wordle.
+theme: jekyll-theme-minimal
+logo: /logo.png
+exclude: [README.md]

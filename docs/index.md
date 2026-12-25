@@ -1,0 +1,19 @@
+---
+title: Crownle
+---
+
+# Crownle
+
+Leaderboards, streaks, crowns and seasonal awards for your Discord server's daily Wordle.
+
+- **Works right away.** Reads the official Wordle app's daily summary, or results your
+  members paste from the New York Times.
+- **Seasons.** Standings start fresh every quarter, and nothing is ever deleted.
+- **Awards.** Ten of them each quarter and year, worked out and posted automatically.
+- **Bring your history.** `/import` reads past results from your Wordle channel.
+
+[Source code](https://github.com/musayounus/AWS-Wordle-Stats-Discord-Bot) ·
+[Privacy policy](privacy) · [Terms of service](terms)
+
+Crownle is an independent hobby project. It is not affiliated with, endorsed by or
+sponsored by The New York Times. Wordle is a trademark of The New York Times Company.
