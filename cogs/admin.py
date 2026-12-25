@@ -42,7 +42,7 @@ async def import_history(bot, channel, progress=None):
         seen += 1
         if progress is not None and seen % PROGRESS_EVERY == 0:
             try:
-                await progress.edit(content=f"📥 Importing… {seen:,} messages read, {added:,} scores added.")
+                await progress.edit(content=f"📥 Importing… messages read: {seen:,} · new scores: {added:,}")
             except discord.HTTPException:
                 pass
 
@@ -85,9 +85,9 @@ async def import_history(bot, channel, progress=None):
                   for t in ("scores", "fails", "crowns", "uncontended_crowns")]
 
     text = (
-        f"✅ Import complete. Read {seen:,} messages and added {added:,} scores.\n"
-        "This server now has {:,} scores, {:,} fails, {:,} crowns and {:,} uncontended "
-        "crowns. See `/leaderboard season:all`.".format(*totals)
+        f"✅ Import complete. Messages read: {seen:,} · new scores: {added:,}\n"
+        "Totals here: scores {:,} · fails {:,} · crowns {:,} · uncontended crowns {:,}\n"
+        "See `/leaderboard season:all`.".format(*totals)
     )
     if rejected:
         text += f"\nSkipped {rejected:,} pasted result(s) that didn't match the day they were posted."

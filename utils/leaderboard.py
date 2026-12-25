@@ -195,9 +195,11 @@ async def generate_count_board_embed(
 
     embed = discord.Embed(title=title, color=colour)
     for idx, row in enumerate(rows, start=1):
+        # "Crowns 👑" reads "Crown 👑" for exactly one.
+        label = value_label.replace("s ", " ", 1) if row["total"] == 1 else value_label
         embed.add_field(
             name=f"#{idx} {_display_name(row, guild)}",
-            value=f"{row['total']} {value_label}",
+            value=f"{row['total']} {label}",
             inline=False,
         )
     return embed, None

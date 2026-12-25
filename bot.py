@@ -20,7 +20,8 @@ def is_bot_already_running():
     current_pid = os.getpid()
     for proc in psutil.process_iter(['pid','name','cmdline']):
         try:
-            if proc.info['pid'] == current_pid:
+            # On Windows a venv's python.exe is a launcher with our own command line.
+            if proc.info['pid'] in (current_pid, os.getppid()):
                 continue
             cmd = proc.info['cmdline']
             if proc.info['name'] and 'python' in proc.info['name'].lower() and cmd and 'bot.py' in ' '.join(cmd):

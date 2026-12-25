@@ -281,9 +281,9 @@ async def check_import(w):
     before_b = await w.scores(B)
     with gc.using(await gc.get_settings(w.pool, gid)):
         text = await import_history(w.bot, ch)
-        assert "added 5 scores" in text and "Skipped 1" in text, text
+        assert "new scores: 5" in text and "Skipped 1" in text, text
         text = await import_history(w.bot, ch)
-        assert "added 0 scores" in text, text
+        assert "new scores: 0" in text, text
     assert await w.scores(gid) == {(SAM, n): 3, (ALEX, n): 3, (SAM, n + 1): 2,
                                    (ALEX, n + 2): 5, (ALEX, n + 6): 3}
     # Both tied on day one, then one winner on each of the other three days.

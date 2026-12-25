@@ -153,9 +153,9 @@ class DistributionCog(commands.Cog):
 
         # Shown twice on purpose: in the image so it survives being saved or
         # shared, and as embed text so screen readers and search can reach it.
-        summary = f"{total} games · avg {avg:.2f}"
+        summary = f"{total} game{"" if total == 1 else "s"} · avg {avg:.2f}"
         if not user:
-            summary += f" · {players} players"
+            summary += f" · {players} player{"" if players == 1 else "s"}"
 
         png = await asyncio.to_thread(
             render_distribution, counts, " · ".join(heading), summary,
