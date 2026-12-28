@@ -8,13 +8,15 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+import config
 from utils.guild_context import (
-    GuildSettings, forget_settings, get_settings, update_settings, using,
+    GuildSettings, forget_settings, get_settings, guild_lock, update_settings, using,
 )
 from utils.guild_data import delete_guild
-from utils.parsing import close_day, safe_send
+from utils.parsing import SUMMARY_HEADER, close_day, record_summary, safe_send
 
 PURGE_AFTER = datetime.timedelta(days=30)
+WAITING_FOR = datetime.timedelta(days=7)    # how far back to look once a timezone is set
 
 POST_MODES = {
     "lively": "Lively: the leaderboard after every share, plus personal bests and awards",
@@ -45,7 +47,7 @@ def welcome_embed():
         name="For admins", inline=False,
         value=(
             "`/import` — run it in your Wordle channel to load past results\n"
-            "`/setup` — choose the channel, timezone and how much I post"
+            "`/setup` — set your timezone, choose the channel and how much I post"
         ),
     )
     embed.add_field(
@@ -63,7 +65,7 @@ def settings_embed(settings: GuildSettings):
     embed.add_field(name="Post channel", value=channel, inline=False)
     embed.add_field(
         name="Timezone", inline=False,
-        value=settings.timezone or "Automatic, from when the daily summary arrives",
+        value=settings.timezone or "Not set. I'll ask if a daily summary needs it",
     )
     embed.add_field(name="Automatic posts", value=POST_MODES[settings.post_mode], inline=False)
     embed.add_field(
@@ -139,9 +141,19 @@ class ServerCog(commands.Cog):
             changes["post_mode"] = posts.value
         if pasted_results is not None:
             changes["allow_paste"] = pasted_results
+        before = await get_settings(self.bot.pg_pool, interaction.guild_id)
         settings = await update_settings(self.bot.pg_pool, interaction.guild_id, **changes)
         await interaction.response.send_message(
             "✅ Saved." if changes else None, embed=settings_embed(settings), ephemeral=True)
+
+        results = self.bot.get_channel(settings.last_channel_id or 0)
+        if before.timezone is None and settings.timezone is not None and results is not None:
+            with using(settings):
+                added = await add_waiting_summaries(self.bot.pg_pool, results)
+            if added:
+                await interaction.followup.send(
+                    f"📥 Added {added} result(s) from daily summaries that were waiting for "
+                    "your timezone.", ephemeral=True)
 
     @setup_command.autocomplete("timezone")
     async def timezone_autocomplete(self, interaction: discord.Interaction, typed: str):
@@ -211,6 +223,21 @@ class ServerCog(commands.Cog):
     @purge_departed.before_loop
     async def _wait_until_ready_too(self):
         await self.bot.wait_until_ready()
+
+
+async def add_waiting_summaries(pool, channel):
+    """Record recent summaries that couldn't be dated before. Returns the new scores."""
+    since, added = datetime.datetime.now(datetime.timezone.utc) - WAITING_FOR, 0
+    try:
+        async for message in channel.history(limit=None, after=since, oldest_first=True):
+            if (message.author.id == config.OFFICIAL_WORDLE_BOT_ID
+                    and SUMMARY_HEADER in (message.content or "")):
+                async with guild_lock(channel.guild.id), pool.acquire() as conn:
+                    recorded = await record_summary(conn, message, overwrite=False)
+                added += recorded[2] if recorded else 0
+    except discord.Forbidden:
+        print(f"⚠️ Can't read the history of channel {channel.id}", flush=True)
+    return added
 
 
 async def purge_departed_guilds(pool, now=None):

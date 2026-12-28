@@ -11,19 +11,21 @@ import os
 import sys
 import types
 from urllib.parse import urlsplit, urlunsplit
+from zoneinfo import ZoneInfo
 
 import asyncpg
 
 import config
 from cogs.admin import import_history
 from cogs.events import EventsCog
-from cogs.server import purge_departed_guilds
+from cogs.server import ServerCog, purge_departed_guilds
 from db.migrate import migrate
 from db.pool import bind_guild
-from utils import guild_context as gc
+from utils import awards, guild_context as gc
+from utils.admin_helpers import wordle_date_for_number
 from utils.guild_data import GUILD_TABLES, delete_guild, delete_player
 from utils.leaderboard import generate_count_board_embed, generate_leaderboard_embed
-from utils.parsing import close_day, find_result, is_timely, summary_local_date
+from utils.parsing import close_day, find_result, is_timely
 
 UTC = datetime.timezone.utc
 A, B, HOME = 111, 222, 999
@@ -36,15 +38,16 @@ _ids = iter(range(10_000, 99_999))
 # ── just enough Discord ───────────────────────────────────────────────────────
 
 class Channel:
-    def __init__(self, cid, history=()):
-        self.id, self.sent, self.past = cid, [], list(history)
+    def __init__(self, cid, guild=None):
+        self.id, self.guild, self.sent, self.past = cid, guild, [], []
 
     async def send(self, content=None, embed=None, **_):
         self.sent.append(content if embed is None else embed)
 
-    async def history(self, limit=None, oldest_first=True):
+    async def history(self, limit=None, oldest_first=True, after=None):
         for m in self.past:
-            yield m
+            if after is None or m.created_at > after:
+                yield m
 
 
 class Guild:
@@ -66,6 +69,7 @@ class Message:
         self.id, self.guild, self.channel, self.author = next(_ids), guild, channel, author
         self.content, self.created_at = content, at
         self.mentions, self.embeds, self.components, self.reactions = [], [], [], []
+        self.interaction_metadata = None
 
     async def add_reaction(self, emoji):
         self.reactions.append(emoji)
@@ -74,9 +78,36 @@ class Message:
 WORDLE_APP = user(config.OFFICIAL_WORDLE_BOT_ID, "Wordle", bot=True)
 
 
-def summary(guild, channel, lines, streak=1, at=NOW):
+def summary(guild, channel, lines, streak=1, at=NOW, started=None):
+    """`started` is the click that began the last game it reports, as on the real ones."""
     text = f"**Your group is on a {streak} day streak!** 🔥 Here are yesterday's results:\n" + "\n".join(lines)
-    return Message(guild, channel, WORDLE_APP, text, at)
+    m = Message(guild, channel, WORDLE_APP, text, at)
+    m.interaction_metadata = types.SimpleNamespace(
+        user=None, created_at=started or at - datetime.timedelta(hours=3))
+    return m
+
+
+def wall(place, wordle_number, hour, minute=0):
+    """That time of day in `place`, on the date of puzzle `wordle_number`."""
+    return datetime.datetime.combine(
+        wordle_date_for_number(wordle_number), datetime.time(hour, minute),
+        ZoneInfo(place)).astimezone(UTC)
+
+
+class Interaction:
+    """Enough of one to run a slash command, collecting its replies."""
+
+    def __init__(self, gid):
+        self.guild_id, self.replies = gid, []
+        self.response = self.followup = self
+
+    async def send_message(self, content=None, embed=None, **_):
+        self.replies.append(content or embed)
+
+    send = send_message
+
+    async def defer(self, **_):
+        pass
 
 
 # ── fixtures ──────────────────────────────────────────────────────────────────
@@ -104,7 +135,8 @@ class World:
             raise AssertionError("migrating existing rows without a home server must fail")
         except asyncpg.RaiseError:
             pass
-        assert await migrate(conn, HOME) == ["000_baseline.sql", "001_multi_guild.sql"]
+        assert await migrate(conn, HOME) == [
+            "000_baseline.sql", "001_multi_guild.sql", "002_summary_channel.sql"]
         assert await migrate(conn) == [], "running it again must do nothing"
         await conn.close()
 
@@ -292,6 +324,143 @@ async def check_import(w):
     assert await w.scores(B) == before_b
 
 
+async def check_summaries_started_in_another_time_zone(w):
+    """A New York server where a Londoner always starts the next puzzle first."""
+    g, ch, first = Guild(555), Channel(5), TODAY - 9
+    await gc.update_settings(w.pool, g.id, timezone="America/New_York")
+    for i in range(5):
+        await w.events.on_message(summary(
+            g, ch, [f"👑 3/6: <@{SAM}>"], 7 + i, wall("Europe/London", first + i + 1, 0, 5),
+            wall("America/New_York", first + i, 17)))
+    assert sorted(n for _, n in await w.scores(g.id)) == [first + i for i in range(5)]
+
+
+async def check_a_summary_that_fits_two_days_waits_for_a_timezone(w):
+    """Friends in New York who play at 8 pm: could just as well be a late night in London."""
+    g, n = Guild(666), TODAY - 3
+    ch = w.channels[6] = Channel(6, g)
+    ch.past = [summary(g, ch, [f"👑 4/6: <@{SAM}>"], 1, wall("America/New_York", n + 1, 20),
+                       wall("America/New_York", n, 20, 30))]
+    await w.events.on_message(ch.past[0])
+    assert await w.scores(g.id) == {}, "a guess could be a day off for good"
+    assert len(ch.sent) == 1 and "/setup" in ch.sent[0]
+
+    # Setting the clock adds what was waiting, without anyone running /import.
+    cog, it = ServerCog(w.bot), Interaction(g.id)
+    await gc.enter_guild(w.pool, g.id)
+    await cog.setup_command.callback(cog, it, timezone="America/New_York")
+    assert await w.scores(g.id) == {(SAM, n): 4}
+    assert "Added 1 result" in it.replies[-1]
+
+
+async def check_import_counts_back_to_unclear_days(w):
+    """No timezone: one certain day settles every other day of the same run."""
+    g, ch, n = Guild(777), Channel(7), TODAY - 300
+    late = [summary(g, ch, [f"👑 4/6: <@{SAM}>"], 5 + i, wall("America/New_York", n + i + 1, 20),
+                    wall("America/New_York", n + i, 20, 30)) for i in range(2)]
+    ch.past = [*late, summary(g, ch, [f"👑 2/6: <@{SAM}>"], 7, wall("America/New_York", n + 3, 0, 20),
+                              wall("America/New_York", n + 2, 21))]
+    with gc.using(await gc.get_settings(w.pool, g.id)):
+        text = await import_history(w.bot, ch)
+        assert "new scores: 3" in text and "Left out" not in text, text
+        assert await w.scores(g.id) == {(SAM, n): 4, (SAM, n + 1): 4, (SAM, n + 2): 2}
+        # A run with no certain day at all is reported, not guessed.
+        ch.past = [summary(g, ch, [f"👑 4/6: <@{SAM}>"], 1, wall("America/New_York", n + 31, 20),
+                           wall("America/New_York", n + 30, 20, 30))]
+        text = await import_history(w.bot, ch)
+        assert "new scores: 0" in text and "Left out 1" in text and "/setup" in text, text
+
+
+async def check_two_channels_keep_their_own_streaks(w):
+    """The app counts a streak per channel. Following the other one would be a day off."""
+    g, a, b, n = Guild(888), Channel(8), Channel(9), TODAY - 6
+    await gc.update_settings(w.pool, g.id, timezone="America/New_York")
+    for i in range(3):      # the second channel started a day later, so it is one behind
+        for ch, uid, streak in ((b, ALEX, 4), (a, SAM, 5)):
+            await w.events.on_message(summary(
+                g, ch, [f"👑 3/6: <@{uid}>"], streak + i, wall("America/New_York", n + i + 1, 9),
+                wall("America/New_York", n + i, 21)))
+    assert sorted(await w.scores(g.id)) == [(u, n + i) for u in (SAM, ALEX) for i in range(3)]
+
+
+async def check_the_best_result_takes_the_crown(w):
+    async def crowned(gid, n):
+        with gc.using(await gc.get_settings(w.pool, gid)):
+            async with w.pool.acquire() as c:
+                return [{r["user_id"] for r in await c.fetch(
+                    f"SELECT user_id FROM {t} WHERE wordle_number = $1", n)}
+                    for t in ("crowns", "uncontended_crowns")]
+
+    # No official app, clock on Tokyo. Yesterday closes at noon, when New York still has
+    # hours left to play it.
+    g, ch, n = Guild(1111), Channel(10), TODAY - 2
+    w.channels[10] = ch
+    settings = await gc.update_settings(w.pool, g.id, timezone="Asia/Tokyo")
+
+    async def paste(uid, result, at):
+        await w.events.on_message(Message(g, ch, user(uid, f"P{uid % 10}"), f"Wordle {n} {result}/6", at))
+
+    await paste(SAM, 4, wall("Asia/Tokyo", n, 9))
+    with gc.using(settings):
+        assert await close_day(w.bot, wall("Asia/Tokyo", n + 1, 12))
+    assert await crowned(g.id, n) == [{SAM}, {SAM}]
+    await paste(ALEX, 5, wall("America/New_York", n, 22))
+    assert await crowned(g.id, n) == [{SAM}, {SAM}], "a worse result changes nothing"
+    await paste(KIM, 3, wall("America/New_York", n, 23))
+    assert await crowned(g.id, n) == [{KIM}, {KIM}]
+
+    # Official app plus pasted results: the app only knows its own players.
+    g, ch, n = Guild(1212), Channel(11), TODAY - 1
+    await paste(KIM, 2, NOW - datetime.timedelta(hours=5))
+    await w.events.on_message(summary(g, ch, [f"👑 3/6: <@{SAM}>"]))
+    assert await crowned(g.id, n) == [{KIM}, {KIM}]
+    await paste(ALEX, 2, NOW + datetime.timedelta(hours=1))
+    assert await crowned(g.id, n) == [{KIM, ALEX}, set()], "a tie is shared, however late"
+
+    # Where only the app's results count, its winner stands.
+    g = Guild(HOME, [user(SAM, "Sam")])
+    await w.events.on_message(Message(g, ch, user(ALEX, "Alex", admin=True), f"Wordle {n} 2/6"))
+    await w.events.on_message(summary(g, ch, [f"👑 3/6: <@{SAM}>"], at=NOW - datetime.timedelta(hours=2)))
+    assert await crowned(HOME, n) == [{SAM}, {SAM}]
+
+
+async def check_awards_follow_the_puzzle_not_the_clock(w):
+    """The month's last puzzle is reported while it is still the 30th in Riyadh."""
+    g, ch = Guild(1313), Channel(12)
+    last = (datetime.date(2026, 11, 30) - datetime.date(2021, 6, 19)).days
+    with gc.using(await gc.update_settings(w.pool, g.id, timezone="Asia/Riyadh")):
+        async with w.pool.acquire() as c:
+            await c.executemany(
+                "INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES ($1, 'Sam', $2, $3, 4)",
+                [(SAM, k, wordle_date_for_number(k)) for k in range(last - 29, last)])
+        await w.events.on_message(summary(
+            g, ch, [f"👑 3/6: <@{SAM}>"], 30, wall("Asia/Karachi", last + 1, 0, 5), wall("Asia/Riyadh", last, 15)))
+        async with w.pool.acquire() as c:
+            won = await c.fetch("SELECT year, month, games_played FROM monthly_winners")
+    assert [tuple(r) for r in won] == [(2026, 11, 30)], won
+
+
+async def check_an_open_puzzles_answer_stays_secret(w):
+    real = awards.fetch_answer
+
+    async def answer(_):
+        return "CRANE"
+
+    awards.fetch_answer = answer
+    try:
+        with gc.using(await gc.get_settings(w.pool, 1414)):
+            async with w.pool.acquire() as c:
+                for n, word in ((TODAY - 5, True), (TODAY, False)):
+                    d = wordle_date_for_number(n)
+                    await c.executemany(
+                        "INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
+                        "VALUES ($1, 'P', $2, $3, NULL)", [(u, n, d) for u in range(1, 9)])
+                    won = await awards.compute_awards(c, d, d + datetime.timedelta(days=1), 1)
+                    assert ("CRANE" in won["hardest"]["detail"]) == word, won["hardest"]["detail"]
+    finally:
+        awards.fetch_answer = real
+
+
 async def check_deleting_a_player(w):
     a_before, b_before = await w.scores(A), await w.scores(B)
     with gc.using(await gc.get_settings(w.pool, A)):
@@ -341,16 +510,8 @@ async def check_formats_and_days(_w):
     assert find_result("wordle 1.418 x/6") == (1418, None)
     assert find_result("Wordle 987 6/6") == (987, 6)
     assert find_result("Wordle 1,418 7/6") is None and find_result("I love Wordle") is None
-    d = datetime.date(2026, 11, 20)
-    n = (d - datetime.date(2021, 6, 19)).days
-    # 15 minutes after local midnight, from Hawaii to Sydney, with no timezone set.
-    for offset in (-10, -8, -5, 0, 3, 5.5, 9, 11):
-        local = datetime.datetime.combine(d, datetime.time(0, 15)) - datetime.timedelta(hours=offset)
-        with gc.using(gc.GuildSettings(guild_id=1)):
-            assert summary_local_date(local.replace(tzinfo=UTC)) == d, offset
-    with gc.using(gc.GuildSettings(guild_id=1, timezone="Pacific/Auckland")):
-        assert summary_local_date(datetime.datetime(2026, 11, 19, 11, 15, tzinfo=UTC)) == d
     noon = datetime.datetime(2026, 11, 20, 12, tzinfo=UTC)
+    n = (noon.date() - datetime.date(2021, 6, 19)).days
     assert [is_timely(n + k, noon) for k in (-2, -1, 0, 1, 2)] == [False, True, True, True, False]
 
 

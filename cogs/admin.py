@@ -15,6 +15,7 @@ from utils.guild_context import current, enter_guild, guild_lock
 from utils.parsing import (
     SUMMARY_HEADER,
     award_missing_crowns,
+    crown_best,
     find_result,
     is_timely,
     record_summary,
@@ -35,8 +36,16 @@ async def import_history(bot, channel, progress=None):
     never replaced. Uses the same code as live summaries, so both number days alike.
     """
     seen = added = rejected = 0
+    undated, pasted_days = [], set()
     async with bot.pg_pool.acquire() as conn:
         banned, opted_out = await untracked_users(conn)
+
+    async def add_summary(message):
+        """How many new scores it held, or None if its day is unclear."""
+        async with guild_lock(current().guild_id), bot.pg_pool.acquire() as conn:
+            number, _, stored = await record_summary(
+                conn, message, overwrite=False, crown_fallback=True) or (0, [], 0)
+        return None if number is None else stored
 
     async for message in channel.history(limit=None, oldest_first=True):
         seen += 1
@@ -48,10 +57,11 @@ async def import_history(bot, channel, progress=None):
 
         if message.author.id == config.OFFICIAL_WORDLE_BOT_ID:
             if SUMMARY_HEADER in (message.content or ""):
-                async with guild_lock(current().guild_id), bot.pg_pool.acquire() as conn:
-                    recorded = await record_summary(
-                        conn, message, overwrite=False, crown_fallback=True)
-                added += recorded[2] if recorded else 0
+                stored = await add_summary(message)
+                if stored is None:
+                    undated.append(message)
+                else:
+                    added += stored
             continue
 
         found = None if message.author.bot else find_result(message.content)
@@ -64,13 +74,21 @@ async def import_history(bot, channel, progress=None):
             rejected += 1
             continue
         async with bot.pg_pool.acquire() as conn:
-            added += await store_score(
-                conn, message.author.id, message.author.display_name, wordle_number,
-                wordle_date_for_number(wordle_number), attempts, overwrite=False)
+            if await store_score(
+                    conn, message.author.id, message.author.display_name, wordle_number,
+                    wordle_date_for_number(wordle_number), attempts, overwrite=False):
+                added += 1
+                pasted_days.add(wordle_number)
+
+    # Newest first, so each one can be counted back from a later day of the same run.
+    retried = [await add_summary(message) for message in reversed(undated)]
+    added += sum(stored or 0 for stored in retried)
 
     async with bot.pg_pool.acquire() as conn, conn.transaction():
         if current().allow_paste:
-            await award_missing_crowns(conn, current_wordle_number() - 1)
+            yesterday = current_wordle_number() - 1
+            await crown_best(conn, [n for n in pasted_days if n <= yesterday])
+            await award_missing_crowns(conn, yesterday)
         # Rebuild uncontended_crowns from crowns (wordles with exactly one crown)
         await conn.execute("DELETE FROM uncontended_crowns")
         await conn.execute("""
@@ -91,6 +109,9 @@ async def import_history(bot, channel, progress=None):
     )
     if rejected:
         text += f"\nSkipped {rejected:,} pasted result(s) that didn't match the day they were posted."
+    if None in retried:
+        text += (f"\nLeft out {retried.count(None):,} daily summaries that could belong to two different "
+                 "days. Set your timezone with `/setup`, then run `/import` again to add them.")
     return text
 
 class _ResetConfirmView(discord.ui.View):

@@ -40,9 +40,10 @@ mentions and display names to real Discord users, and stores everything in Postg
   rather than another server's scores.
 - **Seasons that reset without deleting anything.** Every board is a query window, so a
   new quarter starts standings fresh while the full history stays queryable.
-- **Drift-proof puzzle numbering.** A summary posted after midnight used to push the
-  Wordle number forward a day at a time; it once drifted five days. Now the number is
-  anchored on the play date and capped so it can never run ahead of reality.
+- **The right puzzle in any time zone.** The Wordle app's daily summary never says which
+  puzzle it is about, and can arrive at any hour. The bot works it out from the group
+  streak and from which puzzles were open on Earth at that moment: 622 real summaries
+  on record, no misses.
 - **Idempotent ingestion.** Replays, edits and duplicate summaries converge on the same
   rows — every write is an upsert keyed on the server, player and puzzle.
 - **Ranked by more than average.** Crowns for daily wins, uncontended crowns for solo
@@ -120,10 +121,10 @@ imports, deletions and purges that must touch only one side.
 
 ### No setup needed
 
-A new server works from its first message. The one thing it would need to know is its
-timezone, because "yesterday's results" means nothing without one. The Wordle app posts
-shortly after local midnight, so the nearest midnight gives the day away. Checked against
-the first 621 summaries recorded, it was right 620 times. `/setup` can pin a timezone.
+A new server works from its first message. Shared and pasted results name their puzzle.
+The app's daily summaries don't, but most can only be about one day, and once one is
+certain the group streak dates the rest. If a summary could be about two days and no
+timezone is set, the bot asks for it instead of guessing, then adds what was waiting.
 
 Servers that paste results instead of using the app never get a daily summary, so the bot
 closes their day itself: crowns, ranks, the leaderboard post and any awards that are due.
@@ -144,19 +145,29 @@ clause from shared filters in [`utils/range_filters.py`](utils/range_filters.py)
 
 The consequence is that a "reset" costs one predicate and loses no history.
 
-### Puzzle numbers that can't drift
+### "Yesterday's results", but whose yesterday?
 
-The Wordle app posts yesterday's results shortly after midnight — in whichever timezone
-a player happens to be. An earlier version derived the day's number from
-`MAX(wordle_number)`, so a single off-by-one fed the next day's calculation and the
-error could only grow. It reached **+5 days** before being resynced.
+The Wordle app posts its daily summary once somebody starts the next puzzle. That can be
+midnight in whichever country is furthest ahead, or the following evening in a group that
+plays late. The message names no puzzle, and a wrong guess is expensive: an earlier
+version derived each day's number from the last stored one, so a single off-by-one fed
+the next day's and the error could only grow. It reached **+5 days** before being resynced.
 
-The current numbering ([`utils/parsing.py`](utils/parsing.py)) is anchored three ways:
+`date_summary` in [`utils/parsing.py`](utils/parsing.py) narrows it down in three steps:
 
-1. The number comes from the **play date**, never from the last stored number.
-2. When a day already has a summary, the app's own *group streak* decides whether this
-   is genuinely the next puzzle or a duplicate of the same day.
-3. A hard ceiling: a summary can never describe a puzzle that hasn't happened yet.
+1. **What is possible.** A puzzle is open for 50 hours, from the first midnight on Earth
+   to the last. The one being reported was still open when its last game was started, and
+   the next one is open now. That leaves one to three candidates.
+2. **The group streak** counts days, so any other summary of the same run gives the exact
+   number, but only if it is a candidate. That limit is what makes drift impossible.
+3. **The server's timezone** settles anything left: the candidate that needs players to
+   live the fewest hours from the server's clock.
+
+The same 50-hour window keeps everything else fair. A streak only ends once the missed
+puzzle is over everywhere, a result from a country already on the next day is accepted,
+and where pasted results count, someone further west can still take the crown after the
+day was closed. [`test_timezones.py`](test_timezones.py) covers it with players and
+servers on different continents.
 
 ### Three ingestion paths, one idempotent pipeline
 
@@ -369,6 +380,7 @@ Dependency-free assertion scripts, no framework. Only the isolation test needs a
 
 ```bash
 python test_seasons.py           # season cutover, quarter rollover, filter precedence
+python test_timezones.py         # players, servers and summaries in different time zones
 python test_awards_fields.py     # one award table drives both award surfaces
 python test_distribution.py      # chart binning, empty buckets, all-fails
 python test_help_fields.py       # /help stays under Discord's 1024-char field cap

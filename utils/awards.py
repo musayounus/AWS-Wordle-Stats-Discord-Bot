@@ -25,7 +25,7 @@ import aiohttp
 import discord
 
 import config
-from utils.admin_helpers import NOT_VOIDED_SQL, wordle_date_for_number
+from utils.admin_helpers import NOT_VOIDED_SQL, open_puzzles, wordle_date_for_number
 from utils.guild_context import current
 from utils.leaderboard import FAIL_PENALTY
 from utils.range_filters import quarter_bounds, quarter_of
@@ -576,7 +576,9 @@ async def compute_awards(conn, start, end, min_games):
 
     hard = await hardest_wordle(conn, start, end)
     if hard is not None:
-        answer = await fetch_answer(hard["wordle_number"])
+        # A period can end here while its last puzzle is still open further west.
+        over = hard["wordle_number"] < open_puzzles()[0]
+        answer = await fetch_answer(hard["wordle_number"]) if over else None
         awards["hardest"] = {
             "user_id": None, "username": None,
             "metric": hard["metric"], "games_played": hard["players"],

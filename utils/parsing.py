@@ -9,7 +9,7 @@ from utils.admin_helpers import (
     NOT_VOIDED_SQL,
     WORDLE_START,
     current_wordle_number,
-    sync_uncontended_for_wordle,
+    open_puzzles,
     validate_wordle_number,
     wordle_date_for_number,
 )
@@ -29,6 +29,11 @@ from utils.user_resolver import (
 )
 
 SUMMARY_HEADER = "Here are yesterday's results:"
+
+NEED_TIMEZONE = (
+    "🕛 I can't tell which day this summary is for until I know your timezone. Once an "
+    "admin sets it with `/setup`, I'll add these results."
+)
 
 # The New York Times share text groups thousands ("Wordle 1,418 3/6"); the Discord
 # app does not. Some locales use a dot or a narrow space.
@@ -55,18 +60,68 @@ def is_timely(wordle_number, posted_at):
     return abs(wordle_number - utc_day) <= 1
 
 
-def summary_local_date(posted_at):
-    """The server's calendar date when a daily summary was posted.
+def _last_game_started(message):
+    """When the last game in a daily summary was started: the click the app replies to."""
+    return getattr(getattr(message, "interaction_metadata", None), "created_at", None)
 
-    The Wordle app posts shortly after local midnight, so without a timezone the
-    nearest midnight gives the day: before 12:00 UTC it is the UTC date, after that
-    the local date has already moved on. Matches 620 of the first 621 summaries
-    recorded. Only UTC+12 and beyond need /setup to be exact.
+
+def possible_puzzles(message):
+    """The one to three puzzles a daily summary can be about.
+
+    It is posted once someone starts the next puzzle, so that one is open by now. And the
+    puzzle it reports was still open when its last game was started.
     """
-    if current().timezone:
-        return posted_at.astimezone(ZoneInfo(current().timezone)).date()
-    utc = posted_at.astimezone(datetime.timezone.utc)
-    return utc.date() + datetime.timedelta(days=1 if utc.hour >= 12 else 0)
+    oldest, newest = open_puzzles(message.created_at)
+    candidates = list(range(oldest - 1, newest))
+    started = _last_game_started(message)
+    if started is not None:
+        oldest, newest = open_puzzles(started)
+        candidates = [n for n in candidates if oldest <= n <= newest] or candidates
+    return candidates
+
+
+def closest_puzzle(message, candidates, tz):
+    """The candidate that needs players to live the fewest hours from the server's clock."""
+    def hours_outside(moment, wordle_number):
+        day = datetime.datetime.combine(wordle_date_for_number(wordle_number), datetime.time())
+        hours = (moment.astimezone(tz).replace(tzinfo=None) - day) / datetime.timedelta(hours=1)
+        return max(-hours, hours - 24, 0)
+
+    started = _last_game_started(message)
+    return min(candidates, key=lambda n: (
+        hours_outside(message.created_at, n + 1)
+        + (hours_outside(started, n) if started is not None else 0)))
+
+
+async def date_summary(conn, message, group_streak):
+    """Which puzzle a daily summary reports, or None if only the timezone could tell.
+
+    The app never says, and the posting time is no guide: "someone starts the next
+    puzzle" can be midnight in another country or the following evening. Checked against
+    every summary the first server ever got (622), which this dates without a miss.
+    """
+    candidates = possible_puzzles(message)
+    if group_streak is not None:
+        # The channel's streak counts days, so any other summary of the same run gives
+        # the exact number. Only if it is a candidate, so that no mistake can carry on:
+        # numbers chained without a limit once drifted five days.
+        linked = await conn.fetchval(
+            """
+            SELECT wordle_number + $1 - group_streak FROM summary_log
+            WHERE (channel_id = $2 OR channel_id IS NULL)
+              AND group_streak <> $1 AND (group_streak < $1) = (posted_at < $3)
+              AND wordle_number + $1 - group_streak = ANY($4::int[])
+            ORDER BY abs(extract(epoch FROM posted_at - $3)) LIMIT 1
+            """,
+            group_streak, message.channel.id, message.created_at, candidates,
+        )
+        if linked is not None:
+            return linked
+    if len(candidates) == 1:
+        return candidates[0]
+    if current().timezone is None:
+        return None
+    return closest_puzzle(message, candidates, ZoneInfo(current().timezone))
 
 
 async def safe_send(channel, *args, **kwargs):
@@ -154,35 +209,23 @@ async def milestone(conn, user_id, wordle_number, attempts, already_known):
     return None
 
 
-def calculate_streak(wordles, current_wordle=None, voided=None):
-    """Count consecutive Wordles played up to current_wordle.
+def calculate_streak(wordles, voided=None):
+    """Count consecutive Wordles played, up to the puzzles open right now.
+
+    A streak ends once a missed puzzle is over everywhere. Ending it at the server's
+    midnight showed players further west a 0 while they could still play.
 
     `voided` is a set of wordle numbers that should be skipped entirely —
     they neither break a streak nor count toward one. Covers both globally
     voided wordles and per-user voids.
     """
-    if current_wordle is None:
-        current_wordle = current_wordle_number()
+    oldest_open, newest_open = open_puzzles()
     voided = voided or set()
-    played = {w for w in wordles if w <= current_wordle and w not in voided}
+    played = {w for w in wordles if w <= newest_open and w not in voided}
     if not played:
         return 0
-
-    # effective_current = largest non-voided wordle ≤ current_wordle.
-    effective_current = current_wordle
-    while effective_current > 0 and effective_current in voided:
-        effective_current -= 1
-    if effective_current <= 0:
-        return 0
-
-    # Find the most recent played wordle (skipping voids doesn't matter —
-    # played set already excludes voids). Streak is live only if it's
-    # effective_current or the day before (after skipping voids).
     latest_played = max(played)
-    day_before = effective_current - 1
-    while day_before > 0 and day_before in voided:
-        day_before -= 1
-    if latest_played < day_before:
+    if any(w not in voided for w in range(latest_played + 1, oldest_open)):
         return 0
 
     # Walk backwards from latest_played, counting played days and skipping
@@ -259,7 +302,7 @@ async def parse_wordle_message(bot, message, overwrite=True):
         return False
     user = _get_effective_user(message)
 
-    async with bot.pg_pool.acquire() as conn:
+    async with guild_lock(current().guild_id), bot.pg_pool.acquire() as conn:
         banned, opted_out = await untracked_users(conn)
         if user.id in banned or user.id in opted_out:
             return False
@@ -274,6 +317,15 @@ async def parse_wordle_message(bot, message, overwrite=True):
         if not stored:
             return False
         note = await milestone(conn, user.id, wordle_number, attempts, already_known)
+        # The day can already be closed here while the puzzle is still open further west.
+        if current().allow_paste and attempts is not None and await conn.fetchval(
+            """
+            SELECT EXISTS (SELECT 1 FROM summary_log WHERE wordle_number = $1)
+               AND $2 <= (SELECT MIN(attempts) FROM scores WHERE wordle_number = $1)
+            """,
+            wordle_number, attempts,
+        ):
+            await crown_best(conn, [wordle_number])
 
     await remember_channel(bot, message.channel)
     if note:
@@ -285,12 +337,12 @@ async def record_summary(conn, message, *, overwrite=True, crown_fallback=False)
     """Store one daily summary from the official app.
 
     Returns (wordle_number, notes, scores stored), or None if this message was already
-    processed. /import uses the same path, with `overwrite` off so it never replaces a
-    recorded score, and `crown_fallback` on for old summaries that marked no winner.
+    processed. Without a timezone some can't be dated: those come back with None for the
+    number, and nothing is stored. /import uses the same path, with `overwrite` off so it
+    never replaces a recorded score, and `crown_fallback` on for old summaries that
+    marked no winner.
     """
     summary_lines = message.content.strip().splitlines()
-    local_date = summary_local_date(message.created_at)
-    tentative_wordle = (local_date - datetime.timedelta(days=1) - WORDLE_START).days
     summary_pattern = re.compile(r"(\d|X)/6:\s+(.*)")
 
     streak_match = re.search(r"(\d+)\s*day streak", message.content)
@@ -305,38 +357,9 @@ async def record_summary(conn, message, *, overwrite=True, crown_fallback=False)
         if existing is not None:
             return None
 
-        # Anchor the number on the play date, never on the last stored number.
-        # The previous version chained off MAX(wordle_number), so any one-off
-        # bump fed into the next day's calculation and the offset could only
-        # grow — it reached +5 before the 2026-09 resync migration.
-        wordle_number = tentative_wordle
-        claimed = await conn.fetchrow(
-            """
-            SELECT group_streak FROM summary_log
-            WHERE wordle_number = $1 ORDER BY posted_at LIMIT 1
-            """,
-            tentative_wordle,
-        )
-        if claimed is not None:
-            # This day is already recorded, so this is a second summary. Either:
-            #   * the Wordle app posting tomorrow's results late tonight, once a
-            #     player in a later timezone triggers the next puzzle — the group
-            #     streak continues the series, so it really is the next wordle; or
-            #   * a duplicate summary source, whose group streak restarts from 1 —
-            #     same day, so let its results merge into the day already recorded
-            #     instead of inventing a new one.
-            prev_streak = claimed["group_streak"]
-            if (
-                group_streak is not None
-                and prev_streak is not None
-                and group_streak == prev_streak + 1
-            ):
-                wordle_number = tentative_wordle + 1
-
-        # Hard ceiling: a summary can never describe a puzzle that has not
-        # happened yet. This is the backstop that makes unbounded drift
-        # impossible even if the group-streak signal is missing or wrong.
-        wordle_number = min(wordle_number, current_wordle_number(local_date))
+        wordle_number = await date_summary(conn, message, group_streak)
+        if wordle_number is None:
+            return None, [], 0
         date = wordle_date_for_number(wordle_number)
 
         cache = build_cache_from_mentions(message)
@@ -380,10 +403,6 @@ async def record_summary(conn, message, *, overwrite=True, crown_fallback=False)
                     if uid is None:
                         continue
                     crown_users.append((uid, uname))
-        if crown_fallback and not crown_users:
-            best = min((a for _, _, a in results if a is not None), default=None)
-            if best is not None:
-                crown_users = [(uid, uname) for uid, uname, a in results if a == best]
 
         banned, opted_out = await untracked_users(conn)
         notes, stored = [], 0
@@ -400,6 +419,23 @@ async def record_summary(conn, message, *, overwrite=True, crown_fallback=False)
             note = await milestone(conn, user_id, wordle_number, attempts, already_known)
             if note:
                 notes.append(note)
+
+        if current().allow_paste or (crown_fallback and not crown_users):
+            field = {uid: (uname, a) for uid, uname, a in results
+                     if a is not None and uid not in banned}
+            if current().allow_paste:
+                # The app only knows its own players. Pasted results compete too.
+                field.update({r["user_id"]: (r["username"], r["attempts"]) for r in await conn.fetch(
+                    """
+                    SELECT user_id, username, attempts FROM scores
+                    WHERE wordle_number = $1 AND attempts IS NOT NULL
+                      AND user_id NOT IN (SELECT user_id FROM banned_users)
+                    """,
+                    wordle_number)})
+                for table in ("crowns", "uncontended_crowns"):
+                    await conn.execute(f"DELETE FROM {table} WHERE wordle_number = $1", wordle_number)
+            best = min((a for _, a in field.values()), default=None)
+            crown_users = [(uid, uname) for uid, (uname, a) in field.items() if a == best]
 
         for uid, uname in crown_users:
             if uid in opted_out:
@@ -420,18 +456,19 @@ async def record_summary(conn, message, *, overwrite=True, crown_fallback=False)
                 ON CONFLICT (guild_id, user_id, wordle_number) DO NOTHING
             """, solo_id, solo_name, wordle_number, date)
 
-        await log_day(conn, message.id, message.created_at, wordle_number, group_streak)
+        await log_day(conn, message.id, message.created_at, wordle_number, group_streak,
+                      message.channel.id)
     return wordle_number, notes, stored
 
 
-async def log_day(conn, message_id, posted_at, wordle_number, group_streak=None):
+async def log_day(conn, message_id, posted_at, wordle_number, group_streak=None, channel_id=None):
     await conn.execute(
         """
-        INSERT INTO summary_log (message_id, posted_at, wordle_number, group_streak)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO summary_log (message_id, posted_at, wordle_number, group_streak, channel_id)
+        VALUES ($1, $2, $3, $4, $5)
         ON CONFLICT (guild_id, message_id) DO NOTHING
         """,
-        message_id, posted_at, wordle_number, group_streak,
+        message_id, posted_at, wordle_number, group_streak, channel_id,
     )
 
 
@@ -450,42 +487,62 @@ async def parse_summary_message(bot, message):
             return
         wordle_number, notes, _ = recorded
         await remember_channel(bot, message.channel)
+        if wordle_number is None:
+            await safe_send(message.channel, NEED_TIMEZONE)
+            return
         await post_day_results(
-            bot, output_channel(bot, message.channel),
-            wordle_number, message.id, message.created_at,
-            summary_local_date(message.created_at), notes,
+            bot, output_channel(bot, message.channel), wordle_number, message.id, notes)
+
+
+async def crown_best(conn, days):
+    """Give each day's crown to its best recorded result, pasted or official."""
+    async with conn.transaction():
+        for table in ("crowns", "uncontended_crowns"):
+            await conn.execute(f"DELETE FROM {table} WHERE wordle_number = ANY($1::int[])", days)
+        await conn.execute(
+            """
+            INSERT INTO crowns (user_id, username, wordle_number, date)
+            SELECT user_id, username, wordle_number, date FROM (
+                SELECT *, RANK() OVER (PARTITION BY wordle_number ORDER BY attempts) AS place
+                FROM scores
+                WHERE wordle_number = ANY($1::int[]) AND attempts IS NOT NULL
+                  AND user_id NOT IN (SELECT user_id FROM banned_users)
+            ) ranked WHERE place = 1
+            """,
+            days,
+        )
+        await conn.execute(
+            """
+            INSERT INTO uncontended_crowns (user_id, username, wordle_number, date)
+            SELECT MIN(user_id), MIN(username), wordle_number, MIN(date) FROM crowns
+            WHERE wordle_number = ANY($1::int[])
+            GROUP BY wordle_number HAVING COUNT(*) = 1
+            """,
+            days,
         )
 
 
 async def award_missing_crowns(conn, up_to_wordle):
     """Crown the best solvers of finished days that no official summary covered."""
-    await conn.execute(
+    days = await conn.fetch(
         """
-        WITH open_days AS (
-            SELECT wordle_number, MIN(attempts) AS best FROM scores
-            WHERE attempts IS NOT NULL AND wordle_number <= $1
-              AND user_id NOT IN (SELECT user_id FROM banned_users)
-              AND wordle_number NOT IN (SELECT wordle_number FROM summary_log)
-              AND wordle_number NOT IN (SELECT wordle_number FROM crowns)
-            GROUP BY wordle_number
-        )
-        INSERT INTO crowns (user_id, username, wordle_number, date)
-        SELECT s.user_id, s.username, s.wordle_number, s.date
-        FROM scores s JOIN open_days d
-          ON d.wordle_number = s.wordle_number AND d.best = s.attempts
-        WHERE s.user_id NOT IN (SELECT user_id FROM banned_users)
-        ON CONFLICT DO NOTHING
+        SELECT DISTINCT wordle_number FROM scores
+        WHERE wordle_number <= $1
+          AND wordle_number NOT IN (SELECT wordle_number FROM summary_log)
+          AND wordle_number NOT IN (SELECT wordle_number FROM crowns)
         """,
         up_to_wordle,
     )
+    await crown_best(conn, [r["wordle_number"] for r in days])
 
 
 async def close_day(bot, now=None):
     """Finish yesterday for a server that pastes results instead of using the app.
 
     Crowns, the leaderboard post and every award hang off the official summary. A
-    server that never gets one is closed out at noon the next day, when the puzzle is
-    over everywhere. True if there was a day to close.
+    server that never gets one is closed out at noon the next day. Results from places
+    where the puzzle is still open then keep counting, and can still take the crown.
+    True if there was a day to close.
     """
     settings = current()
     now = now or datetime.datetime.now(datetime.timezone.utc)
@@ -506,23 +563,23 @@ async def close_day(bot, now=None):
                 return False
             async with conn.transaction():
                 await award_missing_crowns(conn, wordle_number)
-                await sync_uncontended_for_wordle(conn, wordle_number)
                 # No message to key on, so the day itself is the id. Negative, so it
                 # can never collide with a Discord one.
                 await log_day(conn, -wordle_number, now, wordle_number)
         channel = bot.get_channel(settings.post_channel_id or settings.last_channel_id or 0)
-        await post_day_results(bot, channel, wordle_number, -wordle_number, now,
-                               local.date(), [])
+        await post_day_results(bot, channel, wordle_number, -wordle_number, [])
     return True
 
 
-async def post_day_results(bot, channel, wordle_number, message_id, posted_at,
-                           local_today, notes):
+async def post_day_results(bot, channel, wordle_number, message_id, notes):
     """Rank the finished day, record any awards that are due, and post the results.
 
     `channel` may be None when there is nowhere to post: everything is still recorded.
     """
     settings = current()
+    # The day after the puzzle, whatever the clock says where this is posted. A month's
+    # last puzzle can be reported on the 30th here or on the 1st.
+    today = wordle_date_for_number(wordle_number) + datetime.timedelta(days=1)
     async with bot.pg_pool.acquire() as conn:
         # Snapshot the ranking and diff it against the latest prior snapshot, so
         # the auto-post below can show ⬆️/⬇️ arrows when ranks change.
@@ -603,62 +660,22 @@ async def post_day_results(bot, channel, wordle_number, message_id, posted_at,
 
         ranks_changed = bool(deltas) and bool(prior_by_user)
 
-        # Post the all-time leaderboard only on the first summary of each ISO
-        # week (server-local), so the daily repost doesn't spam the channel.
-        posted_this_week = await conn.fetchval(
-            """
-            SELECT 1 FROM summary_log
-            WHERE message_id <> $1
-              AND date_trunc('week', (posted_at AT TIME ZONE $2)::date)
-                  = date_trunc('week', ($3::timestamptz AT TIME ZONE $2)::date)
-            LIMIT 1
-            """,
-            message_id, settings.tz_name, posted_at,
-        )
-
-        # First summary of a new calendar month (server-local) → post previous
-        # month's leaderboard with the monthly games floor and crown the winner.
-        posted_this_month = await conn.fetchval(
-            """
-            SELECT 1 FROM summary_log
-            WHERE message_id <> $1
-              AND date_trunc('month', (posted_at AT TIME ZONE $2)::date)
-                  = date_trunc('month', ($3::timestamptz AT TIME ZONE $2)::date)
-            LIMIT 1
-            """,
-            message_id, settings.tz_name, posted_at,
-        )
-
-        # First summary of a new calendar quarter (server-local) → the four
-        # quarterly awards for the quarter that just ended.
-        posted_this_quarter = await conn.fetchval(
-            """
-            SELECT 1 FROM summary_log
-            WHERE message_id <> $1
-              AND date_trunc('quarter', (posted_at AT TIME ZONE $2)::date)
-                  = date_trunc('quarter', ($3::timestamptz AT TIME ZONE $2)::date)
-            LIMIT 1
-            """,
-            message_id, settings.tz_name, posted_at,
-        )
-
-        # First summary of a new calendar year (server-local) → the same four
-        # awards over the year that just ended.
-        posted_this_year = await conn.fetchval(
-            """
-            SELECT 1 FROM summary_log
-            WHERE message_id <> $1
-              AND date_trunc('year', (posted_at AT TIME ZONE $2)::date)
-                  = date_trunc('year', ($3::timestamptz AT TIME ZONE $2)::date)
-            LIMIT 1
-            """,
-            message_id, settings.tz_name, posted_at,
+        # What the first summary of a new period brings: a week, the all-time board again
+        # (so the daily repost doesn't spam the channel); a month, last month's board and
+        # winner; a quarter or a year, the awards for the one that just ended.
+        seen = await conn.fetchrow(
+            "SELECT " + ", ".join(
+                f"bool_or(date_trunc('{p}', day) = date_trunc('{p}', $2::date)) AS {p}"
+                for p in ("week", "month", "quarter", "year"))
+            + " FROM (SELECT DATE '2021-06-20' + wordle_number AS day"   # the day after it
+            "         FROM summary_log WHERE message_id <> $1) others",
+            message_id, today,
         )
 
         award_embeds = []
 
-        if not posted_this_quarter:
-            q_year, q_num = awards_mod.previous_quarter(local_today)
+        if not seen["quarter"]:
+            q_year, q_num = awards_mod.previous_quarter(today)
             # Starts at Q3 2026; every quarter after that, indefinitely.
             if awards_mod.quarter_eligible(q_year, q_num):
                 start, end = awards_mod.quarter_bounds(q_year, q_num)
@@ -670,8 +687,8 @@ async def post_day_results(bot, channel, wordle_number, message_id, posted_at,
                         awards_mod.award_embed("quarter", q_year, q_num, won)
                     )
 
-        if not posted_this_year:
-            y = awards_mod.previous_year(local_today)
+        if not seen["year"]:
+            y = awards_mod.previous_year(today)
             if awards_mod.year_eligible(y):
                 start, end = awards_mod.year_bounds(y)
                 # Proportional floor: year windows vary in length, so it is
@@ -684,8 +701,8 @@ async def post_day_results(bot, channel, wordle_number, message_id, posted_at,
 
         prev_winner = None
         prev_year = prev_month_num = None
-        if not posted_this_month:
-            last_of_prev = local_today.replace(day=1) - datetime.timedelta(days=1)
+        if not seen["month"]:
+            last_of_prev = today.replace(day=1) - datetime.timedelta(days=1)
             prev_year, prev_month_num = last_of_prev.year, last_of_prev.month
             # Era cutover: skip the recap for any month entirely in the legacy
             # era (April 2026 and earlier). First real monthly recap lands at
@@ -740,12 +757,12 @@ async def post_day_results(bot, channel, wordle_number, message_id, posted_at,
     # Lively servers already see the board after every share, so the daily one is
     # kept for days it changed, plus once a week. Balanced posts it once a day.
     if settings.post_mode == "balanced" or (
-        settings.post_mode == "lively" and (ranks_changed or not posted_this_week)
+        settings.post_mode == "lively" and (ranks_changed or not seen["week"])
     ):
         embed = await generate_leaderboard_embed(bot, deltas=deltas, **summary_window)
         await safe_send(channel, embed=embed)
 
-    if not posted_this_month and prev_winner is not None:
+    if not seen["month"] and prev_winner is not None:
         month_name = datetime.date(prev_year, prev_month_num, 1).strftime("%B %Y")
         monthly_embed = await generate_leaderboard_embed(
             bot, year=prev_year, month=prev_month_num,

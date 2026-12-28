@@ -44,6 +44,18 @@ def current_wordle_number(today: Optional[datetime.date] = None) -> int:
     return (today - WORDLE_START).days
 
 
+def open_puzzles(at: Optional[datetime.datetime] = None) -> tuple:
+    """(oldest, newest) puzzle that someone, somewhere can be playing at this moment.
+
+    A puzzle opens at each player's own midnight, so it is live for 50 hours: from
+    midnight in UTC+14 until the day ends in UTC-12. Players don't share the server's
+    clock, so whether a result is too early or too late is a question for these two.
+    """
+    at = (at or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+    return tuple(((at + datetime.timedelta(hours=h)).date() - WORDLE_START).days
+                 for h in (-12, 14))
+
+
 async def reject_bad_wordle(interaction, wordle_number: int) -> bool:
     """Validate a wordle number, replying and returning True if it is bad.
 
@@ -65,13 +77,10 @@ def wordle_date_for_number(wordle_number: int) -> datetime.date:
 def validate_wordle_number(wordle_number: int) -> Optional[str]:
     if wordle_number < 0:
         return "Wordle number cannot be negative."
-    today = current_wordle_number()
-    # Without a timezone "today" is the UTC day, and the far east is already on the
-    # next puzzle by then.
-    if wordle_number > today + (0 if current().timezone else 1):
+    if wordle_number > open_puzzles()[1]:
         return (
             f"Wordle number {wordle_number} is in the future "
-            f"(today's Wordle is #{today})."
+            f"(today's Wordle is #{current_wordle_number()})."
         )
     return None
 

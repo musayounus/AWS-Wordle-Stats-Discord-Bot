@@ -21,7 +21,8 @@ For each server that adds Crownle:
   counting (with any reason the admin typed), and the server's Crownle settings.
 - **Opt-outs:** the user IDs of players who asked not to be tracked.
 - **Bookkeeping:** the server ID, the channel where results are posted, and the message
-  ID and time of each daily summary, so none is counted twice.
+  ID, channel, time and group streak of each daily summary, so that each one is counted
+  once and for the right day.
 
 ## What is not stored
 
