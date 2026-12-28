@@ -303,7 +303,7 @@ shared `NOT_VOIDED_SQL` fragment, so a new board can't accidentally forget eithe
 | Secrets | Secrets Manager | No credentials in code, on disk or in env files |
 | Identity | IAM role + instance profile | Instance fetches its own secrets; no static keys |
 | Network | VPC + security groups | Only SSH from an allow-list is open; the database has no network listener |
-| Observability | CloudWatch + SNS | Log shipping, disk metrics, alarms including a liveness check, email alerts |
+| Observability | CloudWatch + SNS | Log shipping, disk and memory metrics, alarms including a liveness check, email alerts |
 
 <details>
 <summary><b>How each piece is wired</b></summary>
@@ -335,7 +335,7 @@ with valid credentials.
 
 **CloudWatch + SNS** — logs stream to `/wordle-bot/application`. Alarms publish to an
 SNS topic that emails the admin: EC2 CPU, EC2 status checks (wired to instance
-auto-recovery), root disk usage — and a liveness alarm built on the bot's own 5-minute
+auto-recovery), disk space, free memory — and a liveness alarm built on the bot's own 5-minute
 heartbeat, which runs `SELECT 1` first, so a silently hung process or an unreachable
 database pages someone instead of going unnoticed.
 
