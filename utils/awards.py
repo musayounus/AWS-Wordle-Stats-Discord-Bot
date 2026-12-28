@@ -25,7 +25,9 @@ import aiohttp
 import discord
 
 import config
-from utils.admin_helpers import NOT_VOIDED_SQL, open_puzzles, wordle_date_for_number
+from utils.admin_helpers import (
+    NOT_VOIDED_SQL, load_voided_sets, open_puzzles, wordle_date_for_number,
+)
 from utils.guild_context import current
 from utils.leaderboard import FAIL_PENALTY
 from utils.range_filters import quarter_bounds, quarter_of
@@ -285,20 +287,10 @@ async def longest_streak(conn, start, end):
     )
     if not rows:
         return None
-    global_voided = {
-        r["wordle_number"]
-        for r in await conn.fetch("SELECT wordle_number FROM voided_wordles")
-    }
+    voided_for = await load_voided_sets(conn)
     best = None
     for r in rows:
-        user_voided = {
-            v["wordle_number"]
-            for v in await conn.fetch(
-                "SELECT wordle_number FROM voided_user_wordles WHERE user_id = $1",
-                r["user_id"],
-            )
-        }
-        run = _longest_run(r["wordles"], global_voided | user_voided)
+        run = _longest_run(r["wordles"], voided_for(r["user_id"]))
         key = (run, -r["user_id"])
         if best is None or key > best[0]:
             best = (key, {"user_id": r["user_id"], "username": r["username"],

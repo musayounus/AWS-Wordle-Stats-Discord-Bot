@@ -19,6 +19,7 @@ import config
 from cogs.admin import import_history
 from cogs.events import EventsCog
 from cogs.server import ServerCog, purge_departed_guilds
+from cogs.streaks import StreaksCog
 from db.migrate import migrate
 from db.pool import bind_guild
 from utils import awards, guild_context as gc
@@ -459,6 +460,36 @@ async def check_an_open_puzzles_answer_stays_secret(w):
                     assert ("CRANE" in won["hardest"]["detail"]) == word, won["hardest"]["detail"]
     finally:
         awards.fetch_answer = real
+
+
+async def check_big_servers_need_no_query_per_player(w):
+    real, calls = asyncpg.Connection.fetch, []
+
+    async def counted(self, sql, *args, **kwargs):
+        calls.append(sql)
+        return await real(self, sql, *args, **kwargs)
+
+    with gc.using(await gc.get_settings(w.pool, 1515)):
+        async with w.pool.acquire() as c:
+            await c.executemany(
+                "INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES ($1, $2, $3, $4, 4)",
+                [(u, f"player{u}", TODAY - k, wordle_date_for_number(TODAY - k))
+                 for u in range(1, 41) for k in range(1, {7: 9, 9: 11}.get(u, 6)) if (u, k) != (9, 3)])
+            await c.execute("INSERT INTO voided_user_wordles (user_id, wordle_number) VALUES (9, $1)", TODAY - 3)
+        asyncpg.Connection.fetch = counted
+        try:
+            cog, it = StreaksCog(w.bot), Interaction(1515)
+            await cog.streaks.callback(cog, it)
+            board, streak_calls = it.replies[0], len(calls)
+            async with w.pool.acquire() as c:
+                best = await awards.longest_streak(
+                    c, wordle_date_for_number(TODAY - 10), wordle_date_for_number(TODAY))
+        finally:
+            asyncpg.Connection.fetch = real
+    assert [(f.name, f.value) for f in board.fields[:2]] == [
+        ("#1 player9", "9 in a row"), ("#2 player7", "8 in a row")], "a voided day is bridged"
+    assert len(board.fields) == 15 and (best["user_id"], best["metric"]) == (9, 9)
+    assert streak_calls <= 4 and len(calls) - streak_calls <= 4, (streak_calls, len(calls))
 
 
 async def check_deleting_a_player(w):

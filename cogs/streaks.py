@@ -2,7 +2,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 from utils.parsing import calculate_streak
-from utils.admin_helpers import NOT_VOIDED_SQL, load_voided_set
+from utils.admin_helpers import NOT_VOIDED_SQL, load_voided_set, load_voided_sets
 from utils.range_filters import build_era_filter
 
 class StreaksCog(commands.Cog):
@@ -42,34 +42,21 @@ class StreaksCog(commands.Cog):
         era_filter, _ = build_era_filter("current", column="s.wordle_number")
         async with self.bot.pg_pool.acquire() as conn:
             users = await conn.fetch(f"""
-                SELECT DISTINCT user_id, username
+                SELECT s.user_id, MAX(s.username) AS username,
+                       array_agg(s.wordle_number) AS wordles
                 FROM scores s
                 WHERE s.user_id NOT IN (SELECT user_id FROM banned_users)
                   AND {NOT_VOIDED_SQL.format(alias='s')}
                   {era_filter}
+                GROUP BY s.user_id
+                ORDER BY s.user_id
             """)
-            global_voided_rows = await conn.fetch("SELECT wordle_number FROM voided_wordles")
-            global_voided = {r["wordle_number"] for r in global_voided_rows}
-            results = []
-            for user in users:
-                wordles = await conn.fetch(f"""
-                    SELECT wordle_number
-                    FROM scores s
-                    WHERE s.user_id = $1
-                      AND s.user_id NOT IN (SELECT user_id FROM banned_users)
-                      AND {NOT_VOIDED_SQL.format(alias='s')}
-                      {era_filter}
-                    ORDER BY wordle_number
-                """, user["user_id"])
-                user_voided_rows = await conn.fetch(
-                    "SELECT wordle_number FROM voided_user_wordles WHERE user_id = $1",
-                    user["user_id"],
-                )
-                voided = global_voided | {r["wordle_number"] for r in user_voided_rows}
-                wordle_nums = [r["wordle_number"] for r in wordles]
-                streak_count = calculate_streak(wordle_nums, voided=voided)
-                if streak_count > 0:
-                    results.append((user["username"], streak_count))
+            voided_for = await load_voided_sets(conn)
+        results = []
+        for user in users:
+            streak_count = calculate_streak(user["wordles"], voided=voided_for(user["user_id"]))
+            if streak_count > 0:
+                results.append((user["username"], streak_count))
         if not results:
             await interaction.followup.send(
                 "🔥 No streaks yet."

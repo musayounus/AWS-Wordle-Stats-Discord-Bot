@@ -100,6 +100,14 @@ async def load_voided_set(conn, user_id: Optional[int] = None) -> set:
     return voided
 
 
+async def load_voided_sets(conn):
+    """load_voided_set for every player at once, as a function of the user id."""
+    everyone, own = await load_voided_set(conn), {}
+    for r in await conn.fetch("SELECT user_id, wordle_number FROM voided_user_wordles"):
+        own.setdefault(r["user_id"], set()).add(r["wordle_number"])
+    return lambda user_id: everyone | own.get(user_id, set())
+
+
 async def sync_uncontended_for_wordle(conn, wordle_number: int) -> None:
     """Reflect the crowns table's exactly-one-holder rule in uncontended_crowns
     for this single wordle. Deletes any existing uncontended row for the wordle
