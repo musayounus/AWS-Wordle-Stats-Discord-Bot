@@ -40,7 +40,9 @@ def welcome_embed():
         name="How scores get in", inline=False,
         value=(
             "• The official Wordle app's daily summary is read automatically\n"
-            "• Or paste your result from the New York Times: `Wordle 1,418 3/6`"
+            "• Or paste your result from the New York Times: `Wordle 1,418 3/6`\n"
+            "• Finished after the summary was posted, or in another time zone? "
+            "Share or paste your result and it still counts"
         ),
     )
     embed.add_field(

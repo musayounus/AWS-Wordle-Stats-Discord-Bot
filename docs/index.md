@@ -8,6 +8,8 @@ Leaderboards, streaks, crowns and seasonal awards for your Discord server's dail
 
 - **Works right away.** Reads the official Wordle app's daily summary, or results your
   members paste from the New York Times.
+- **Works across time zones.** Anyone who finishes after the daily summary is posted can
+  share or paste their result, and it still counts for the right puzzle.
 - **Seasons.** Standings start fresh every quarter, and nothing is ever deleted.
 - **Awards.** Ten of them each quarter and year, worked out and posted automatically.
 - **Bring your history.** `/import` reads past results from your Wordle channel.

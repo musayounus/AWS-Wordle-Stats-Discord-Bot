@@ -18,6 +18,7 @@ import asyncpg
 import config
 from cogs.admin import import_history
 from cogs.events import EventsCog
+from cogs.help import HelpCog
 from cogs.server import ServerCog, purge_departed_guilds
 from cogs.streaks import StreaksCog
 from db.migrate import migrate
@@ -293,6 +294,25 @@ async def check_paste_only_server_gets_crowns_and_a_board(w):
         assert not await close_day(w.bot, NOW.replace(hour=13)), "only once"
     assert await w.count(gid, "crowns") == 1 and await w.count(gid, "uncontended_crowns") == 1
     assert len(ch.sent) == 1 and "Leaderboard" in ch.sent[0].title
+
+
+async def check_players_are_told_late_results_count(w):
+    async def told(gid, **settings):
+        """The note under the daily board, and everything /help says."""
+        g, ch = Guild(gid, [user(SAM, "Sam")]), Channel(gid)
+        s = await gc.update_settings(w.pool, gid, post_mode="balanced", **settings)
+        await w.events.on_message(summary(g, ch, [f"👑 3/6: <@{SAM}>"]))
+        i = Interaction(gid)
+        w.bot.tree = types.SimpleNamespace(walk_commands=lambda: [])
+        with gc.using(s):
+            await HelpCog.help_command.callback(HelpCog(w.bot), i)
+        return ch.sent[-1].footer.text or "", " ".join(f.value for f in i.replies[0].fields)
+
+    for text in await told(2121):
+        assert "finished late" in text.lower() and "paste" in text, text
+    # Pasting would do nothing here, so it must not be suggested.
+    for text in await told(2222, allow_paste=False):
+        assert "finished late" in text.lower() and "share" in text.lower() and "paste" not in text, text
 
 
 async def check_import(w):

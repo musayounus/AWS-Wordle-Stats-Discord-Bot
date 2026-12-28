@@ -139,6 +139,14 @@ def output_channel(bot, fallback):
     return fallback
 
 
+def late_tip():
+    """What a player the daily summary missed can do. Puzzles end at different times
+    around the world, so someone can finish after it is posted."""
+    how = ("Share or paste your result" if current().allow_paste
+           else "Share your result from the Wordle app")
+    return f"Finished late and missed the daily summary? {how} and it still counts."
+
+
 async def remember_channel(bot, channel):
     """Note where results are posted, for posts that no message triggers."""
     if current().last_channel_id != channel.id:
@@ -760,6 +768,7 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
         settings.post_mode == "lively" and (ranks_changed or not seen["week"])
     ):
         embed = await generate_leaderboard_embed(bot, deltas=deltas, **summary_window)
+        embed.set_footer(text=late_tip())
         await safe_send(channel, embed=embed)
 
     if not seen["month"] and prev_winner is not None:

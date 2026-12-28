@@ -25,7 +25,9 @@ all without anyone typing a score twice. It started in one server and now serves
 number of them, each with its own private leaderboard.
 
 Scores arrive three ways: the official Wordle app's `/share`, its daily results
-summary, or a pasted `Wordle 1,418 3/6`. The bot parses all three, resolves
+summary, or a pasted `Wordle 1,418 3/6`. Anyone who finishes after the summary, in a later
+time zone for example, shares or pastes their result and it still counts; the daily post and
+`/help` tell players so. The bot parses all three, resolves
 mentions and display names to real Discord users, and stores everything in PostgreSQL
 17 on AWS.
 

@@ -2,6 +2,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.guild_context import current
+from utils.parsing import late_tip
+
 
 def _is_admin_only(command) -> bool:
     """Admin commands are marked with default_permissions(manage_guild=True)."""
@@ -76,11 +79,14 @@ class HelpCog(commands.Cog):
             ),
         )
 
+        embed.add_field(name="🌍 Playing in another time zone?", value=late_tip(), inline=False)
+
+        pasted = "• Reads pasted results (`Wordle 1,234 3/6`)\n" if current().allow_paste else ""
         embed.add_field(
             name="🤖 Automatic Features",
             value=(
                 "• Reads the official Wordle app's daily summaries and shares\n"
-                "• Reads pasted results (`Wordle 1,234 3/6`)\n"
+                f"{pasted}"
                 "• Tracks 👑 crowns (first-place finishes)\n"
                 "• Tracks 🥇 uncontested crowns (solo first-place)\n"
                 "• Posts the leaderboard and awards (see `/setup`)\n"
