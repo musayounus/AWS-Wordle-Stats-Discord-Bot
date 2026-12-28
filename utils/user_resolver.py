@@ -14,7 +14,7 @@ import discord
 # ("id", int) or ("name", str)
 UserToken = Tuple[str, object]
 
-# Plain-text names may contain spaces (e.g. "@Crazy Boy"). The name arm
+# Plain-text names may contain spaces (e.g. "@Lucky Duck"). The name arm
 # terminates only at " @" / " <@" (next user on same line) or end-of-line.
 _TOKEN_RE = re.compile(
     r"<@!?(?P<id>\d{15,20})>"
@@ -26,7 +26,7 @@ _TRAILING_PUNCT = ".,;:!?"
 
 def _unescape_markdown(name: str) -> str:
     # Discord plain-text mention fallbacks markdown-escape special chars in
-    # usernames (e.g. "M.A II" → "M\.A II", "foo_bar" → "foo\_bar"). Reverse
+    # usernames (e.g. "J.R II" → "J\.R II", "foo_bar" → "foo\_bar"). Reverse
     # any backslash-escape so the token matches the user's real display name.
     return re.sub(r"\\(.)", r"\1", name)
 
@@ -178,9 +178,9 @@ async def resolve_user(
 
 if __name__ == "__main__":
     cases = [
-        ("@ENDLESS", [("name", "ENDLESS")]),
+        ("@ECLIPSE", [("name", "ECLIPSE")]),
         ("<@123456789012345678>", [("id", 123456789012345678)]),
-        ("<@111111111111111111> @jack195", [("id", 111111111111111111), ("name", "jack195")]),
+        ("<@111111111111111111> @player195", [("id", 111111111111111111), ("name", "player195")]),
         ("@alice, @bob_smith", [("name", "alice"), ("name", "bob_smith")]),
         ("@alice.", [("name", "alice")]),
         ("@alice.eats", [("name", "alice.eats")]),
@@ -188,20 +188,20 @@ if __name__ == "__main__":
         ("👑 @alice", [("name", "alice")]),
         ("<@&99999999999999999>", []),
         # Real Wordle summary shapes
-        ("@Bigboss @Dk", [("name", "Bigboss"), ("name", "Dk")]),
-        ("@Crazy Boy", [("name", "Crazy Boy")]),
-        ("@ENDLESS @Astroboy", [("name", "ENDLESS"), ("name", "Astroboy")]),
-        ("@Crazy Boy @ENDLESS", [("name", "Crazy Boy"), ("name", "ENDLESS")]),
-        ("👑 2/6: @Bigboss @Dk", [("name", "Bigboss"), ("name", "Dk")]),
-        ("3/6: @Crazy Boy @ENDLESS", [("name", "Crazy Boy"), ("name", "ENDLESS")]),
-        ("X/6: @Sabershark", [("name", "Sabershark")]),
-        ("<@111111111111111111> @Crazy Boy", [("id", 111111111111111111), ("name", "Crazy Boy")]),
+        ("@Bigfoot @Jo", [("name", "Bigfoot"), ("name", "Jo")]),
+        ("@Lucky Duck", [("name", "Lucky Duck")]),
+        ("@ECLIPSE @Starling", [("name", "ECLIPSE"), ("name", "Starling")]),
+        ("@Lucky Duck @ECLIPSE", [("name", "Lucky Duck"), ("name", "ECLIPSE")]),
+        ("👑 2/6: @Bigfoot @Jo", [("name", "Bigfoot"), ("name", "Jo")]),
+        ("3/6: @Lucky Duck @ECLIPSE", [("name", "Lucky Duck"), ("name", "ECLIPSE")]),
+        ("X/6: @Moonfish", [("name", "Moonfish")]),
+        ("<@111111111111111111> @Lucky Duck", [("id", 111111111111111111), ("name", "Lucky Duck")]),
         # Markdown-escaped plain-text mentions (Discord fallback when the @ doesn't render)
-        (r"@M\.A II", [("name", "M.A II")]),
-        (r"4/6: @M\.A II", [("name", "M.A II")]),
+        (r"@J\.R II", [("name", "J.R II")]),
+        (r"4/6: @J\.R II", [("name", "J.R II")]),
         (r"@foo\_bar", [("name", "foo_bar")]),
         (r"@a\.b\.c", [("name", "a.b.c")]),
-        (r"3/6: @M\.A II @ENDLESS", [("name", "M.A II"), ("name", "ENDLESS")]),
+        (r"3/6: @J\.R II @ECLIPSE", [("name", "J.R II"), ("name", "ECLIPSE")]),
     ]
     failed = 0
     for text, expected in cases:
