@@ -12,6 +12,8 @@
 [![AWS](https://img.shields.io/badge/AWS-EC2%20·%20S3%20·%20Secrets%20Manager-232F3E?logo=amazonaws&logoColor=white)](https://aws.amazon.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
+[Support server](https://discord.gg/RJZx569DBd) · [Privacy policy](https://musayounus.github.io/AWS-Wordle-Stats-Discord-Bot/privacy) · [Terms of service](https://musayounus.github.io/AWS-Wordle-Stats-Discord-Bot/terms)
+
 </div>
 
 ---

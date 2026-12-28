@@ -4,7 +4,7 @@ title: Privacy policy
 
 # Crownle privacy policy
 
-Last updated: 25 December 2026
+Last updated: 28 December 2026
 
 Crownle is a Discord bot that keeps score for a server's daily Wordle. This page says
 what it stores, why, and how to have it deleted.
@@ -70,6 +70,7 @@ Crownle is for people old enough to use Discord under its Terms of Service.
 
 ## Changes and contact
 
-Changes will be posted on this page with a new date. For questions or requests,
+Changes will be posted on this page with a new date. For questions or requests, ask in
+the [Crownle support server](https://discord.gg/RJZx569DBd). If you no longer use Discord,
 [open an issue](https://github.com/musayounus/AWS-Wordle-Stats-Discord-Bot/issues).
-Issues are public, so please don't include personal details.
+Both are public, so please don't include personal details.

@@ -12,6 +12,7 @@ Leaderboards, streaks, crowns and seasonal awards for your Discord server's dail
 - **Awards.** Ten of them each quarter and year, worked out and posted automatically.
 - **Bring your history.** `/import` reads past results from your Wordle channel.
 
+[Support server](https://discord.gg/RJZx569DBd) ·
 [Source code](https://github.com/musayounus/AWS-Wordle-Stats-Discord-Bot) ·
 [Privacy policy](privacy) · [Terms of service](terms)
 

@@ -4,7 +4,7 @@ title: Terms of service
 
 # Crownle terms of service
 
-Last updated: 25 December 2026
+Last updated: 28 December 2026
 
 By adding Crownle to a server or using it, you agree to these terms.
 
@@ -24,4 +24,4 @@ By adding Crownle to a server or using it, you agree to these terms.
    York Times. Wordle is a trademark of The New York Times Company.
 8. **Changes.** Updated terms will be posted on this page with a new date.
 
-Questions: [open an issue](https://github.com/musayounus/AWS-Wordle-Stats-Discord-Bot/issues).
+Questions: ask in the [Crownle support server](https://discord.gg/RJZx569DBd).
