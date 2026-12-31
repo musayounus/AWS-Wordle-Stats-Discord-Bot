@@ -10,6 +10,7 @@
 [![discord.py](https://img.shields.io/badge/discord.py-2.x-5865F2?logo=discord&logoColor=white)](https://discordpy.readthedocs.io/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![AWS](https://img.shields.io/badge/AWS-EC2%20·%20S3%20·%20Secrets%20Manager-232F3E?logo=amazonaws&logoColor=white)](https://aws.amazon.com/)
+[![Tests](https://github.com/musayounus/AWS-Wordle-Stats-Discord-Bot/actions/workflows/tests.yml/badge.svg)](https://github.com/musayounus/AWS-Wordle-Stats-Discord-Bot/actions/workflows/tests.yml)
 [![License: view only](https://img.shields.io/badge/License-view%20only-lightgrey.svg)](LICENSE)
 
 [Support server](https://discord.gg/RJZx569DBd) · [Privacy policy](https://musayounus.github.io/AWS-Wordle-Stats-Discord-Bot/privacy) · [Terms of service](https://musayounus.github.io/AWS-Wordle-Stats-Discord-Bot/terms)
@@ -52,6 +53,10 @@ mentions and display names to real Discord users, and stores everything in Postg
   rows — every write is an upsert keyed on the server, player and puzzle.
 - **Ranked by more than average.** Crowns for daily wins, uncontended crowns for solo
   wins, streaks, fails, rank-change arrows, and a weighted composite champion score.
+- **A story, not just a table.** The daily post says what was special about the day: a
+  crown run ended, an upset, a new leader, an achievement unlocked.
+- **Seven languages.** English, Arabic, Spanish, Brazilian Portuguese, French, German and
+  Turkish, chosen per server. A test fails if a single text is missing in any of them.
 - **Corrections without data loss.** Bad days are *voided* — globally or per user —
   rather than deleted, and every board honours those voids in one shared SQL fragment.
 - **Built to run unattended.** systemd service with a single-instance guard, credentials
@@ -69,6 +74,8 @@ mentions and display names to real Discord users, and stores everything in Postg
 | `/fails_leaderboard` | Who has missed the most (`X/6`) |
 | `/distribution` | Solve distribution chart, server-wide or for one player, against the world's |
 | `/puzzle` | One puzzle: its answer, how the world did and how your group did |
+| `/versus` | You against another player on the puzzles you both played; by default, your closest rival |
+| `/achievements` | What you have unlocked out of 20, and how close the rest is |
 | `/monthly_champions` | The 1st-place finisher of every past month |
 | `/quarterly_champions` · `/yearly_champions` | Award winners per quarter and per year |
 | `/award_history` | Every award with all its past winners and win counts |
@@ -85,7 +92,7 @@ any window of history.
 
 | Command | Purpose |
 |---|---|
-| `/setup` | Post channel, timezone, how much to post, and who may paste results |
+| `/setup` | Language, post channel, timezone, how much to post, and who may paste results |
 | `/add_scores` · `/remove_scores` | Set or delete one player's result for a puzzle |
 | `/add_fails` · `/remove_fails` | Adjust `X/6` records directly |
 | `/add_crowns` · `/remove_crowns` | Award or revoke a daily win |
@@ -222,6 +229,24 @@ rank snapshot written as each day is processed.
 
 <p align="center"><i><code>/distribution</code> — rendered server-side with matplotlib and posted as a PNG</i></p>
 
+### Achievements are worked out, never stored
+
+[`utils/achievements.py`](utils/achievements.py) replays a player's results through one
+function and notes the puzzle each achievement was reached on. Nothing is saved, so a
+corrected, voided, deleted or imported result needs no clean-up, and the daily post simply
+names whatever was reached on the puzzle it reports. Loading years of history with `/import`
+therefore can't set off a flood of announcements. For a day with 1,100 players it takes
+under a second.
+
+### Every text in seven languages
+
+The English text is its own key: `t("{n} days in a row", n=92)` looks it up in
+[`utils/translations.json`](utils/translations.json) for the language of the server being
+served, and falls back to English. [`test_i18n.py`](test_i18n.py) reads the source to find
+every text, then fails on a missing translation, a leftover one, a lost placeholder, broken
+formatting, or a command description over Discord's limit. The slash-command menus follow
+each player's own Discord language, except Arabic, which Discord doesn't offer there.
+
 ## Architecture
 
 ```mermaid
@@ -254,7 +279,7 @@ flowchart LR
 ```
 bot.py                  entry point — pool, cog discovery, command sync
 config.py               all env-based configuration
-cogs/                   one Cog per feature domain (15 of them)
+cogs/                   one Cog per feature domain (17 of them)
   events.py             on_message routing to the parsers
   server.py             joining, /setup, daily close-out, data retention
   privacy.py            /delete_my_data, /track_me
@@ -267,6 +292,9 @@ utils/
   range_filters.py      shared era / date / season SQL windows
   awards.py             quarterly and yearly award computation
   leaderboard.py        ranking queries and embed rendering
+  story.py              what was special about a day, in one line
+  achievements.py       what each player has unlocked
+  i18n.py               texts, dates and command menus in each server's language
   worldwide.py          how players everywhere did, copied once a day
   user_resolver.py      names and mentions to Discord users
   admin_helpers.py      void SQL, puzzle-number arithmetic
@@ -389,7 +417,8 @@ sudo tail -f /var/log/wordle-bot/bot.log
 
 ## Tests
 
-Dependency-free assertion scripts, no framework. Only the isolation test needs a database:
+Dependency-free assertion scripts, no framework, run by GitHub Actions on every push. Only the
+isolation test needs a database:
 
 ```bash
 python test_seasons.py           # season cutover, quarter rollover, filter precedence
@@ -398,6 +427,8 @@ python test_awards_fields.py     # one award table drives both award surfaces
 python test_distribution.py      # chart binning, empty buckets, all-fails
 python test_help_fields.py       # /help stays under Discord's 1024-char field cap
 python test_commands.py          # every command fits Discord's limits and is gated right
+python test_story.py             # which story a day gets, and when achievements are reached
+python test_i18n.py              # every text in every language, placeholders and limits
 TEST_ADMIN_DSN=postgres://postgres:pw@localhost/postgres \
   python test_guild_isolation.py # two servers, one database, nothing crosses
 python utils/user_resolver.py    # name and mention resolution self-check
