@@ -4,7 +4,7 @@ title: Privacy policy
 
 # Crownle privacy policy
 
-Last updated: 28 December 2026
+Last updated: 1 January 2027
 
 Crownle is a Discord bot that keeps score for a server's daily Wordle. This page says
 what it stores, why, and how to have it deleted.
@@ -43,6 +43,9 @@ that stores it.
 
 On Amazon Web Services in Frankfurt, Germany. Connections to the database are encrypted,
 and the database cannot be reached from the internet.
+
+This website keeps nothing about visitors. It loads its font from Google Fonts and is hosted
+by GitHub Pages, so both can see a visitor's IP address.
 
 ## How long it is kept
 

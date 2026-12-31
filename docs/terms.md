@@ -4,12 +4,13 @@ title: Terms of service
 
 # Crownle terms of service
 
-Last updated: 28 December 2026
+Last updated: 1 January 2027
 
 By adding Crownle to a server or using it, you agree to these terms.
 
-1. **What it is.** Crownle is a free hobby project that records Wordle results posted in
-   a Discord server and shows leaderboards, statistics and awards.
+1. **What it is.** Crownle records Wordle results posted in a Discord server and shows
+   leaderboards, statistics and awards. It is free to use. If optional paid extras are
+   ever offered, nobody is charged unless they choose to buy one.
 2. **Follow the rules.** Use it in line with Discord's Terms of Service and Community
    Guidelines. Don't try to break it, overload it, or reach another server's data.
 3. **Server admins** decide who can use Crownle in their server and are responsible for

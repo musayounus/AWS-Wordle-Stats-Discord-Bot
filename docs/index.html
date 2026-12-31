@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400..800&display=swap">
+<link rel="stylesheet" href="style.css">
+<title>Crownle - turn your server's daily Wordle into a league</title>
+<meta name="description" content="A Discord bot that keeps score for your server's daily Wordle: leaderboards, streaks, crowns and awards.">
+<meta property="og:title" content="Crownle">
+<meta property="og:description" content="Turn your server's daily Wordle into a league.">
+<meta property="og:image" content="https://musayounus.github.io/AWS-Wordle-Stats-Discord-Bot/logo.png">
+</head>
+<body>
+<div class="top">
+  <header class="wrap nav">
+    <a class="brand" href="./">Crownle</a>
+    <a href="#awards">Awards</a><a href="#world">You vs the world</a><a href="#start">Get started</a><a href="#commands">Commands</a>
+  </header>
+  <main class="wrap hero">
+    <div class="pitch">
+      <h1>Turn your server's daily Wordle into a league</h1>
+      <p>Crownle is a Discord bot that reads the scores your friends already share, then keeps the leaderboard, the streaks and the bragging rights.</p>
+      <!-- At launch, point this at the invite link and call it "Add to Discord". -->
+      <a class="button" href="https://discord.gg/RJZx569DBd">Join the Crownle server</a>
+      <p class="note">Crownle opens to new servers soon. We'll post there when it does.</p>
+    </div>
+    <div>
+      <fieldset class="pick">
+        <legend>How did you do today?</legend>
+        <div id="pick"></div>
+      </fieldset>
+      <p class="verdict" id="verdict" aria-live="polite">You got it in 2. The crown is yours alone, so it counts as an uncontended crown too.</p>
+      <ul class="crown" id="crown" aria-label="Today's scores">
+        <li style="--h:68"><i></i><b>3/6</b></li>
+        <li style="--h:42"><i></i><b>5/6</b></li>
+        <li class="you wins" style="--h:82"><i></i><b>2/6</b></li>
+        <li style="--h:42"><i></i><b>5/6</b></li>
+        <li style="--h:68"><i></i><b>3/6</b></li>
+      </ul>
+      <div class="names"><span>Otter</span><span>Maple</span><span>You</span><span>Pixel</span><span>Juniper</span></div>
+    </div>
+  </main>
+</div>
+
+<section id="awards">
+  <div class="wrap split">
+    <div>
+      <h2>Eleven awards, every quarter and every year</h2>
+      <p>Champion, Best Average, Most Improved, Longest Streak, Hardest Wordle and more. Crownle works out the winners and posts them for you, and players who tie share the award.</p>
+      <p>The leaderboard starts fresh each quarter, so a bad spring never ruins your summer. Past seasons stay a command away.</p>
+    </div>
+    <div class="embed">
+      <h3>🏆 Q2 2026 Awards 🏆</h3>
+      <h4>🏆 Champion</h4>
+      <p><span class="at">@Captain Crumb</span> — <strong>93.1/100</strong><br>3.88 avg, 32 crowns, 7 uncontended, best solve +2.62, 86 games</p>
+      <h4>🧠 Solve of the Quarter</h4>
+      <p><span class="at">@Otter</span> — 2/6 on Wordle #1790 · WAVER (2026-05-14)<br>The rest of the group averaged 5.40 across 5 players — <strong>3.40</strong> better.<br>🌍 Worldwide (1.8M players): 5.6 average, 70% solved it, only 2% in 2 or fewer</p>
+      <h4>📈 Most Improved</h4>
+      <p><span class="at">@Pixel</span> — 4.56 → 3.93, an improvement of 0.63</p>
+      <h4>🔥 Longest Streak</h4>
+      <p><span class="at">@Juniper</span> and <span class="at">@Maple</span> — <strong>91</strong> days in a row</p>
+    </div>
+  </div>
+</section>
+
+<section class="light" id="world">
+  <div class="wrap split">
+    <figure class="chart">
+      <ol>
+        <li>1<b style="--p:0">0%</b></li>
+        <li>2<b style="--p:2">2%</b></li>
+        <li>3<b style="--p:5">5%</b></li>
+        <li>4<b style="--p:13">13%</b></li>
+        <li>5<b style="--p:21">21%</b></li>
+        <li>6<b style="--p:29">29%</b></li>
+        <li class="lost">X<b style="--p:30">30%</b></li>
+      </ol>
+      <figcaption class="note">How about 1.8 million players did on WAVER, 14 May 2026. X means they didn't get it.</figcaption>
+    </figure>
+    <div>
+      <h2>Was it hard, or was it just you?</h2>
+      <p>Crownle compares your group with players around the world, every day. <code>/stats</code> does the same for you, using only the puzzles you played, so skipping the hard ones won't help.</p>
+      <p>Look up any past puzzle with <code>/puzzle</code> to see its answer, the world's results and your group's.</p>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <h2>Bring your history with you</h2>
+    <ol class="steps">
+      <li><strong>Add Crownle</strong><p>It works right away with Discord's official Wordle app, or with results pasted from the New York Times.</p></li>
+      <li><strong>Load your old scores</strong><p>Run <code>/import</code> in your Wordle channel. It reads past results and builds your leaderboard from them.</p></li>
+      <li><strong>Keep playing</strong><p>Nothing changes for your friends. Use <code>/setup</code> if you want a different channel, time zone or fewer posts.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="light" id="commands">
+  <div class="wrap">
+    <h2>Commands worth knowing</h2>
+    <dl class="commands">
+      <div><dt><code>/leaderboard</code></dt><dd>Everyone ranked by average, for this season or any other</dd></div>
+      <div><dt><code>/stats</code></dt><dd>Your average, best score, fails and how you compare with the world</dd></div>
+      <div><dt><code>/crowns</code></dt><dd>Who has had the best score of the day most often</dd></div>
+      <div><dt><code>/streaks</code></dt><dd>The longest current runs of days played</dd></div>
+      <div><dt><code>/distribution</code></dt><dd>A chart of how your server solves, next to the world's</dd></div>
+      <div><dt><code>/award_history</code></dt><dd>Every award and everyone who has won it</dd></div>
+    </dl>
+    <p>Type <code>/help</code> in your server for the rest.</p>
+  </div>
+</section>
+
+<section class="questions">
+  <div class="wrap">
+    <h2>Questions</h2>
+    <details><summary>What does it cost?</summary><p>Crownle is free, with no limit on players.</p></details>
+    <details><summary>My friends live in different time zones. Does that work?</summary><p>Yes. Results are matched by puzzle, not by the clock. Anyone who finishes after the daily summary can share their result and it still counts.</p></details>
+    <details><summary>Can other servers see our scores?</summary><p>No. Each server's scores stay in that server.</p></details>
+    <details><summary>How do I delete my data?</summary><p>Use <code>/delete_my_data</code> at any time. If Crownle is removed from a server, that server's data is deleted after 30 days.</p></details>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <nav><a href="https://discord.gg/RJZx569DBd">Support server</a><a href="https://github.com/musayounus/AWS-Wordle-Stats-Discord-Bot">Source code</a><a href="privacy">Privacy policy</a><a href="terms">Terms of service</a></nav>
+    <p>The players shown here are made up. Worldwide results come from <a href="https://engaging-data.com/wordle-guess-distribution/">Engaging Data</a>.</p>
+    <p>Crownle is an independent project. It is not affiliated with, endorsed by or sponsored by The New York Times. Wordle is a trademark of The New York Times Company.</p>
+  </div>
+</footer>
+
+<script>
+  // The crown: same rule as the bot. Lowest score wins, ties share, X loses to everyone.
+  const bars = [...document.querySelectorAll('#crown li')], friends = [3, 5, null, 5, 3];
+  const height = [0, 90, 82, 68, 55, 42, 30, 14];
+  document.getElementById('pick').innerHTML = [1, 2, 3, 4, 5, 6, 7].map(n =>
+    `<label><input type="radio" name="score" value="${n}" ${n === 2 ? 'checked' : ''} aria-label="${n > 6 ? 'Missed it' : n + ' of 6'}"><span>${n > 6 ? 'X' : n}</span></label>`).join('');
+  document.getElementById('pick').addEventListener('change', e => {
+    const you = +e.target.value, scores = friends.map(s => s ?? you), best = Math.min(...scores);
+    bars.forEach((bar, i) => {
+      bar.style.setProperty('--h', height[scores[i]]);
+      bar.classList.toggle('wins', scores[i] === best);
+      bar.querySelector('b').textContent = (scores[i] > 6 ? 'X' : scores[i]) + '/6';
+    });
+    document.getElementById('verdict').textContent =
+      you < 3 ? `You got it in ${you}. The crown is yours alone, so it counts as an uncontended crown too.`
+      : you === 3 ? 'You got it in 3, level with Otter and Juniper. All three of you get a crown.'
+      : you < 7 ? `You got it in ${you}. Otter and Juniper take today's crowns.`
+      : 'You missed it. It counts as 7 in your average, and Otter and Juniper take the crowns.';
+  });
+</script>
+</body>
+</html>
