@@ -10,7 +10,7 @@
 [![discord.py](https://img.shields.io/badge/discord.py-2.x-5865F2?logo=discord&logoColor=white)](https://discordpy.readthedocs.io/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![AWS](https://img.shields.io/badge/AWS-EC2%20·%20S3%20·%20Secrets%20Manager-232F3E?logo=amazonaws&logoColor=white)](https://aws.amazon.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: view only](https://img.shields.io/badge/License-view%20only-lightgrey.svg)](LICENSE)
 
 [Support server](https://discord.gg/RJZx569DBd) · [Privacy policy](https://musayounus.github.io/AWS-Wordle-Stats-Discord-Bot/privacy) · [Terms of service](https://musayounus.github.io/AWS-Wordle-Stats-Discord-Bot/terms)
 
@@ -408,6 +408,6 @@ wrong and the monthly recap silently reports a partial month.
 
 ## License
 
-[MIT](LICENSE). Wordle is a trademark of The New York Times Company. Crownle is an
+All rights reserved: the code is here to read, not to copy or run ([details](LICENSE)). Wordle is a trademark of The New York Times Company. Crownle is an
 independent hobby project, not affiliated with or endorsed by The New York Times. Built with [discord.py](https://github.com/Rapptz/discord.py) and
 [asyncpg](https://github.com/MagicStack/asyncpg).
