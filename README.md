@@ -62,12 +62,13 @@ mentions and display names to real Discord users, and stores everything in Postg
 | Command | What it shows |
 |---|---|
 | `/leaderboard` | Ranking by average attempts, with ▲▼ arrows against the last puzzle |
-| `/stats` | Your average, best score, games played, fails and last game |
+| `/stats` | Your average, best score, games played and fails, and how you compare with the world on the same puzzles |
 | `/streak` · `/streaks` | Your current streak · the top 15 |
 | `/crowns` | Daily first-place finishes per player |
 | `/uncontended` | First places won outright, with nobody tied |
 | `/fails_leaderboard` | Who has missed the most (`X/6`) |
-| `/distribution` | Solve distribution chart, server-wide or for one player |
+| `/distribution` | Solve distribution chart, server-wide or for one player, against the world's |
+| `/puzzle` | One puzzle: its answer, how the world did and how your group did |
 | `/monthly_champions` | The 1st-place finisher of every past month |
 | `/quarterly_champions` · `/yearly_champions` | Award winners per quarter and per year |
 | `/award_history` | Every award with all its past winners and win counts |
@@ -191,9 +192,10 @@ Wordle app `/share`, then pasted text. Each path converges on the same writes, a
 
 ### Awards worth arguing about
 
-Each quarter and year, [`utils/awards.py`](utils/awards.py) computes ten awards and
+Each quarter and year, [`utils/awards.py`](utils/awards.py) computes eleven awards and
 posts them automatically: best average, most uncontended crowns, the standout solve,
 one-guess solves, the most consistent scorer, most improved, longest streak, best month,
+furthest ahead of the world's average on the puzzles they played,
 the group's hardest puzzle — and an overall **champion**. Players who tie share the
 award. The solve and the hardest puzzle, which are also picked every month, show the
 answer and how players worldwide did on it (WordleBot results collected by
@@ -252,7 +254,7 @@ flowchart LR
 ```
 bot.py                  entry point — pool, cog discovery, command sync
 config.py               all env-based configuration
-cogs/                   one Cog per feature domain (13 of them)
+cogs/                   one Cog per feature domain (15 of them)
   events.py             on_message routing to the parsers
   server.py             joining, /setup, daily close-out, data retention
   privacy.py            /delete_my_data, /track_me
@@ -265,6 +267,7 @@ utils/
   range_filters.py      shared era / date / season SQL windows
   awards.py             quarterly and yearly award computation
   leaderboard.py        ranking queries and embed rendering
+  worldwide.py          how players everywhere did, copied once a day
   user_resolver.py      names and mentions to Discord users
   admin_helpers.py      void SQL, puzzle-number arithmetic
 db/
@@ -294,6 +297,9 @@ starts with `guild_id`, and is chosen so that re-processing a message is harmles
 | `leaderboard_snapshots` | `(wordle_number, user_id)` | Powers the ▲▼ rank arrows |
 | `summary_log` | `message_id` | Makes summary processing idempotent |
 | `opt_outs` | `user_id` | Players who asked not to be tracked |
+
+`puzzle_results` is the exception: one public row per puzzle with the worldwide results, the
+same for every server.
 
 Every board query excludes banned users and honours both void tables through a single
 shared `NOT_VOIDED_SQL` fragment, so a new board can't accidentally forget either rule.

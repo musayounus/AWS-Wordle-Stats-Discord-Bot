@@ -21,7 +21,7 @@ from utils.range_filters import (
     season_for_wordle,
     snapshot_comparable,
 )
-from utils import awards as awards_mod
+from utils import awards as awards_mod, worldwide
 from utils.user_resolver import (
     build_cache_from_mentions,
     extract_user_tokens,
@@ -680,6 +680,18 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
             message_id, today,
         )
 
+        # A summary lists everyone at once, so this is the group's whole day.
+        group = await conn.fetchrow(
+            f"""
+            SELECT AVG(COALESCE(s.attempts, {FAIL_PENALTY})) AS average, COUNT(*) AS players
+            FROM scores s
+            WHERE s.wordle_number = $1 AND s.user_id NOT IN (SELECT user_id FROM banned_users)
+              AND {NOT_VOIDED_SQL.format(alias='s')}
+            """, wordle_number)
+        world = await worldwide.results(conn, wordle_number) if group["players"] > 1 else None
+        comparison = (worldwide.group_line(wordle_number, group["average"], world)
+                      if world else None)
+
         award_posts = []
 
         if not seen["quarter"]:
@@ -769,8 +781,12 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
         settings.post_mode == "lively" and (ranks_changed or not seen["week"])
     ):
         embed = await generate_leaderboard_embed(bot, deltas=deltas, **summary_window)
+        if comparison:
+            embed.add_field(name="\u200b", value=comparison, inline=False)
         embed.set_footer(text=late_tip())
         await safe_send(channel, embed=embed)
+    elif comparison and settings.post_mode == "lively":
+        await safe_send(channel, comparison)
 
     if not seen["month"] and prev_winners:
         month_name = datetime.date(prev_year, prev_month_num, 1).strftime("%B %Y")

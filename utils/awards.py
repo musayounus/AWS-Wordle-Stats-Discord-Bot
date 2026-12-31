@@ -1,6 +1,6 @@
 """Period award calculations, shared by the quarterly and yearly awards.
 
-Nine awards are computed over a completed period and announced on the first
+Eleven awards are computed over a completed period and announced on the first
 summary of the next one:
 
   champion     — weighted composite across average, crowns, solve, participation
@@ -9,6 +9,7 @@ summary of the next one:
   solve        — most impressive single day, relative to everyone else that day
   metronome    — lowest spread of scores, i.e. never a disaster round
   improved     — biggest drop in average from the first half to the second
+  world        — furthest below the world's average on the puzzles they played
   streak       — longest consecutive run of days played
   aces         — everyone who solved in a single guess (a roll-call, not a winner)
   best_month   — strongest calendar month inside the period
@@ -19,23 +20,22 @@ A tie is shared: everyone level on the figure an award announces wins it.
 Every query is scoped to the current era, excludes banned users, and honours
 voided wordles, matching the rest of the leaderboards.
 """
-import asyncio
 import datetime
-import json
 import math
 import re
-import time
 
 import aiohttp
 import discord
 
 import config
+from utils import worldwide
 from utils.admin_helpers import (
     NOT_VOIDED_SQL, load_voided_sets, open_puzzles, wordle_date_for_number,
 )
 from utils.guild_context import current
 from utils.leaderboard import FAIL_PENALTY
 from utils.range_filters import quarter_bounds, quarter_of
+from utils.worldwide import worldwide_line
 
 # The single source of truth for award categories: order, emoji and labels.
 #
@@ -55,6 +55,7 @@ FIELDS = (
     ("aces", "⭐", "1/6 Solves", "1/6 Solves", "1/6 Solves"),
     ("metronome", "🎯", "The Metronome", "The Metronome", "The Metronome"),
     ("improved", "📈", "Most Improved", "Most Improved", "Most Improved"),
+    ("world", "🌍", "Beat the World", "Beat the World", "Beat the World"),
     ("streak", "🔥", "Longest Streak", "Longest Streak", "Longest Streak"),
     ("best_month", "📅", "Best Month of the Quarter", "Best Month of the Year",
      "Best Month"),
@@ -267,6 +268,29 @@ async def most_improved(conn, start, end, min_games):
         ORDER BY second_half, user_id
         """,
         start, end, midpoint,
+    )
+
+
+async def beat_the_world(conn, start, end, min_games):
+    """Furthest below the average of players everywhere, on the puzzles each one played.
+    Skipping the hard days helps a plain average. It doesn't help here."""
+    return await conn.fetch(
+        f"""
+        SELECT * FROM (SELECT s.user_id, MAX(s.username) AS username,
+               ROUND(AVG(COALESCE(s.attempts, {FAIL_PENALTY}))::numeric, 2) AS average,
+               ROUND(AVG(w.average), 2) AS world,
+               ROUND(AVG(w.average), 2)
+                 - ROUND(AVG(COALESCE(s.attempts, {FAIL_PENALTY}))::numeric, 2) AS metric,
+               COUNT(*) AS games_played
+        FROM scores s JOIN puzzle_results w USING (wordle_number)
+        WHERE {_scope()} AND s.date >= $1 AND s.date < $2
+        GROUP BY s.user_id
+        HAVING COUNT(*) >= {int(min_games)}
+        ORDER BY metric DESC FETCH FIRST 1 ROW WITH TIES) best
+        WHERE metric > 0
+        ORDER BY games_played DESC, user_id
+        """,
+        start, end,
     )
 
 
@@ -491,7 +515,7 @@ async def puzzle_awards(conn, start, end):
     if solves:
         # Only for the ones there is room to name, however many tied.
         days = list(dict.fromkeys(w["wordle_number"] for w in solves))[:MAX_NAMED]
-        facts = dict(zip(days, await asyncio.gather(*map(puzzle_facts, days))))
+        facts = {n: await puzzle_facts(conn, n) for n in days}
         awards["solve"] = []
         for w in solves:
             label, stats = facts.get(w["wordle_number"], (wordle_label(w["wordle_number"]), None))
@@ -505,7 +529,7 @@ async def puzzle_awards(conn, start, end):
 
     hard = await hardest_wordle(conn, start, end)
     if hard is not None:
-        label, stats = await puzzle_facts(hard["wordle_number"])
+        label, stats = await puzzle_facts(conn, hard["wordle_number"])
         detail = (f"{label} ({hard['date']}) — the group averaged {hard['metric']} with "
                   f"{hard['fails']} fails across {hard['players']} players")
         awards["hardest"] = [{
@@ -558,6 +582,10 @@ async def compute_awards(conn, start, end, min_games):
           "metric", lambda w: (f"{w['first_half']} → {w['second_half']}, "
                                f"an improvement of {w['metric']}"))
 
+    award("world", await beat_the_world(conn, start, end, min_games), "metric", lambda w: (
+        f"{w['average']} average, when the world averaged {w['world']} on the same "
+        f"{w['games_played']} puzzles"))
+
     award("streak", await longest_streak(conn, start, end), "metric",
           lambda w: f"{w['metric']} days in a row")
 
@@ -598,59 +626,14 @@ def wordle_label(wordle_number, answer=None):
     return f"{base} · {answer}" if answer else base
 
 
-# Every puzzle's results among the players the NYT's WordleBot samples, collected daily by
-# engaging-data.com. One file, so keep it a while: many servers' awards land together.
-WORLDWIDE_URL = "https://engaging-data.com/pages/scripts/wordlebot/wordlepuzzles.js"
-WORLDWIDE_TTL = 3600
-_worldwide = (0.0, {})
-
-
-async def fetch_worldwide(wordle_number):
-    """How players everywhere did on a puzzle, or None. As optional as the answer."""
-    global _worldwide
-    if time.monotonic() - _worldwide[0] > WORLDWIDE_TTL or not _worldwide[1]:
-        try:
-            timeout = aiohttp.ClientTimeout(total=10)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.get(WORLDWIDE_URL) as resp:
-                    text = await resp.text(encoding="utf-8") if resp.status == 200 else ""
-            # A script: `wordlepuzzles={...}`
-            _worldwide = time.monotonic(), json.loads(text[text.index("{"):].rstrip("; \r\n"))
-        except Exception:
-            return None
-    return _worldwide[1].get(str(wordle_number))
-
-
-def worldwide_line(stats, attempts=None):
-    """`🌍 Worldwide (1.8M players): 5.6 average, 70% solved it`, or "" if unknown.
-
-    `attempts` adds how few did as well as the solve being praised. A fail counts as
-    FAIL_PENALTY, like everywhere else, so the average compares with the group's.
-    """
-    try:
-        share, reached, players = stats["individual"], stats["cumulative"], stats["sample"]
-        solved = reached[5]
-        average = (sum(n * p for n, p in enumerate(share, 1))
-                   + FAIL_PENALTY * (100 - sum(share))) / 100
-        line = (f"🌍 Worldwide ({players / 1e6:.1f}M players): {average:.1f} average, "
-                f"{solved}% solved it")
-        if attempts and reached[attempts - 1] < 25:
-            same = reached[attempts - 1]
-            line += (f", {f'only {same}%' if same else 'fewer than 1%'} in {attempts}"
-                     f"{' or fewer' if attempts > 1 else ''}")
-        return line
-    except (KeyError, IndexError, TypeError, ValueError):
-        return ""
-
-
-async def puzzle_facts(wordle_number):
+async def puzzle_facts(conn, wordle_number):
     """(label with its answer, worldwide results). Neither while someone, somewhere can
     still be playing it: a period can end here while its last puzzle is open further west."""
     if wordle_number >= open_puzzles()[0]:
         return wordle_label(wordle_number), None
-    answer, stats = await asyncio.gather(
-        fetch_answer(wordle_number), fetch_worldwide(wordle_number))
-    return wordle_label(wordle_number, answer), stats
+    world = await worldwide.results(conn, wordle_number)
+    answer = world["answer"] if world else await fetch_answer(wordle_number)
+    return wordle_label(wordle_number, answer), world
 
 
 async def record_awards(conn, period_type, year, period, awards):
@@ -744,6 +727,7 @@ def award_embed(period_type, year, period, awards):
             f"the most consistent scorer in the group.\n"
             f"Results typically land within **{a['metric']}** of their own "
             f"average — very few disaster days ({a['games_played']} games)."),
+        "world": lambda a: f"**{a['metric']}** better than the world\n{a['detail']}",
         "streak": lambda a: f"**{a['metric']}** days in a row",
     }
     for category, emoji, quarter_name, year_name, _compact in FIELDS:

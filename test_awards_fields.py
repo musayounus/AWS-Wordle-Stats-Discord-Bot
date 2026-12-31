@@ -10,7 +10,7 @@ from utils.awards import COMPACT_FIELDS, FIELDS
 
 EXPECTED = (
     "champion", "average", "uncontended", "solve", "aces",
-    "metronome", "improved", "streak", "best_month", "hardest",
+    "metronome", "improved", "world", "streak", "best_month", "hardest",
 )
 
 
@@ -125,24 +125,41 @@ def test_champions_are_congratulated():
     assert len(champion_message("year", 2026, 0, _streaks(500))) < 2000
 
 
-WAVER = {"num": 1790, "answer": "WAVER", "cumulative": [0, 2, 7, 20, 41, 70],
-         "individual": [0, 2, 5, 13, 21, 29], "sample": 1779858}
+RAW = {"num": 1790, "answer": "WAVER", "cumulative": [0, 2, 7, 20, 41, 70],
+       "individual": [0, 2, 5, 13, 21, 29], "sample": 1779858}
+WAVER = dict(answer="WAVER", guesses=[0, 2, 5, 13, 21, 29], solved=70, players=1779858, average=5.6)
+
+
+def test_only_sound_puzzles_are_kept():
+    from utils.worldwide import parse_puzzle
+    assert parse_puzzle(RAW) == (1790, "WAVER", [0, 2, 5, 13, 21, 29], 70, 1779858, 5.6)
+    for broken in ({}, None, dict(RAW, individual=[1, 2]), dict(RAW, individual=["a"] * 6),
+                   dict(RAW, individual=[50] * 6), dict(RAW, cumulative=None),
+                   dict(RAW, sample=0), dict(RAW, answer="@everyone"), dict(RAW, answer=5)):
+        assert parse_puzzle(broken) is None, broken
 
 
 def test_worldwide_line():
-    from utils.awards import worldwide_line
+    from utils.worldwide import worldwide_line
     assert worldwide_line(WAVER) == "🌍 Worldwide (1.8M players): 5.6 average, 70% solved it"
     assert worldwide_line(WAVER, 2).endswith("70% solved it, only 2% in 2 or fewer")
     assert worldwide_line(WAVER, 1).endswith("fewer than 1% in 1")
     # A common result is nothing to point out, and a fail has no share.
     assert worldwide_line(WAVER, 6) == worldwide_line(WAVER, None) == worldwide_line(WAVER)
-    for broken in (None, {}, {"individual": [1, 2]}, dict(WAVER, sample="x"),
-                   dict(WAVER, individual=["a"] * 6), dict(WAVER, cumulative=None)):
-        assert worldwide_line(broken) == "", broken
+    assert worldwide_line(None) == ""
+
+
+def test_the_daily_comparison_adds_up():
+    from utils.worldwide import group_line
+    world = dict(WAVER, average=3.99)
+    assert "**3.75**, the world **4.0**. You beat the world by 0.25!" in group_line(2021, 3.75, world)
+    assert "The world won by 0.50" in group_line(2021, 4.5, world)
+    assert "Dead level" in group_line(2021, 4, world)
 
 
 def test_worldwide_line_sits_last_in_the_solve():
-    from utils.awards import award_embed, worldwide_line
+    from utils.awards import award_embed
+    from utils.worldwide import worldwide_line
     solve = dict(user_id=1, metric=3.67, games_played=None, detail=(
         "2/6 on Wordle #1790 · WAVER (2026-05-14) — the rest of the group averaged 5.67 "
         "across 6 players\n" + worldwide_line(WAVER, 2)))

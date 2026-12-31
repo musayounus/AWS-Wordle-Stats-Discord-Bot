@@ -14,6 +14,7 @@ from utils.guild_context import (
 )
 from utils.guild_data import delete_guild
 from utils.parsing import SUMMARY_HEADER, close_day, record_summary, safe_send
+from utils.worldwide import refresh
 
 PURGE_AFTER = datetime.timedelta(days=30)
 WAITING_FOR = datetime.timedelta(days=7)    # how far back to look once a timezone is set
@@ -96,10 +97,12 @@ class ServerCog(commands.Cog):
     async def cog_load(self):
         self.close_days.start()
         self.purge_departed.start()
+        self.update_worldwide.start()
 
     async def cog_unload(self):
         self.close_days.cancel()
         self.purge_departed.cancel()
+        self.update_worldwide.cancel()
 
     # ── /setup ────────────────────────────────────────────────────────────────
 
@@ -212,6 +215,12 @@ class ServerCog(commands.Cog):
     @close_days.before_loop
     async def _wait_until_ready(self):
         await self.bot.wait_until_ready()
+
+    @tasks.loop(hours=24)
+    async def update_worldwide(self):
+        """Our copy of how players everywhere did. Never raises: see worldwide.refresh."""
+        async with self.bot.pg_pool.acquire() as conn:
+            await refresh(conn)
 
     @tasks.loop(hours=24)
     async def purge_departed(self):

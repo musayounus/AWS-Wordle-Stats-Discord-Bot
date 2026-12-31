@@ -96,6 +96,14 @@ class LeaderboardCog(commands.Cog):
                 {era_filter}
             """, target_user.id)
 
+            # Only on the puzzles this player played, so easy and hard days even out.
+            world = None if exclude_fails else await conn.fetchrow(f"""
+                SELECT COUNT(*) AS games, ROUND(AVG(w.average), 2) AS world,
+                       ROUND(AVG(COALESCE(s.attempts, {FAIL_PENALTY}))::numeric, 2) AS own
+                FROM scores s JOIN puzzle_results w USING (wordle_number)
+                WHERE s.user_id = $1 AND {NOT_VOIDED_SQL.format(alias='s')} {era_filter}
+            """, target_user.id)
+
             # Wordle numbers run continuously across eras, so a combined streak
             # is real. A legacy-only streak would be cut off at the boundary.
             streak_count = 0
@@ -138,6 +146,17 @@ class LeaderboardCog(commands.Cog):
         embed.add_field(name="Last Played", value=stats['last_game'] or "—", inline=True)
         if streak_count > 0:
             embed.add_field(name="Current Streak 🔥", value=f"{streak_count} in a row", inline=True)
+
+        if world and world["games"]:
+            gap = world["world"] - world["own"]
+            verdict = (f"**{gap}** better than the world 🎉" if gap > 0
+                       else f"**{-gap}** behind the world" if gap < 0 else "Level with the world")
+            embed.add_field(
+                name="🌍 You vs the World" if target_user == interaction.user
+                else f"🌍 {target_user.display_name} vs the World",
+                value=(f"{verdict}\n{world['own']} against {world['world']}, on the same "
+                       f"{world['games']} puzzle{'' if world['games'] == 1 else 's'}"),
+                inline=False)
 
         await interaction.followup.send(embed=embed)
 

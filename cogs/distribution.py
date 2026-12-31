@@ -18,14 +18,16 @@ ROWS = [(1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6"), (None, "X")]
 # Crownle's own palette. Deliberately not the green, yellow and grey of Wordle.
 BACKGROUND = "#1b1530"
 BAR = "#4a3f78"
+WORLD = "#5fd0e0"
 PEAK = "#e0a526"
 FAIL = "#c2476b"
 
 
-def render_distribution(counts, title, subtitle=None):
+def render_distribution(counts, title, subtitle=None, world=None):
     """PNG bytes of a guess distribution chart.
 
     `counts` maps attempts (1-6, None for X) to a game count; missing keys are 0.
+    `world` maps the same keys to the share (0-1) of players everywhere, marked on each bar.
     Uses Figure directly rather than pyplot, which keeps global state and is not
     safe to call from the worker thread the cog renders on.
     """
@@ -33,7 +35,8 @@ def render_distribution(counts, title, subtitle=None):
     from matplotlib.figure import Figure
 
     values = [counts.get(key, 0) for key, _ in ROWS]
-    top = max(values) or 1
+    marks = [world.get(key, 0) * sum(values) for key, _ in ROWS] if world else []
+    top = max(values + marks) or 1
     peak = max(values[:6])
     # Zero and tiny counts still get a stub wide enough to hold their number.
     widths = [max(v, top * 0.07) for v in values]
@@ -73,6 +76,12 @@ def render_distribution(counts, title, subtitle=None):
     for i, (w, v) in enumerate(zip(widths, values)):
         ax.text(w - top * 0.012, i, str(v), ha="right", va="center",
                 color="white", fontsize=13, fontweight="bold")
+
+    if marks:
+        ax.vlines(marks, [i - 0.42 for i in range(len(ROWS))],
+                  [i + 0.42 for i in range(len(ROWS))], color=WORLD, linewidth=3)
+        fig.text(0.96, 0.06, "┃ the world, on the same puzzles", ha="right", va="center",
+                 color=WORLD, fontsize=11)
 
     buf = BytesIO()
     fig.savefig(buf, format="png", facecolor=BACKGROUND)
@@ -132,6 +141,10 @@ class DistributionCog(commands.Cog):
             players = await conn.fetchval(
                 f"SELECT COUNT(DISTINCT s.user_id) FROM scores s {where}", *args,
             )
+            world_row = await conn.fetchrow(
+                "SELECT " + ", ".join(f"AVG(w.guesses[{n}]) / 100 AS g{n}" for n in range(1, 7))
+                + f" FROM scores s JOIN puzzle_results w USING (wordle_number) {where}", *args,
+            )
 
         if not rows:
             await interaction.followup.send("No scores yet for this range.")
@@ -157,8 +170,13 @@ class DistributionCog(commands.Cog):
         if not user:
             summary += f" · {players} player{"" if players == 1 else "s"}"
 
+        world = None
+        if world_row["g1"] is not None:
+            world = {n: float(world_row[f"g{n}"]) for n in range(1, 7)}
+            world[None] = max(0.0, 1 - sum(world.values()))
+
         png = await asyncio.to_thread(
-            render_distribution, counts, " · ".join(heading), summary,
+            render_distribution, counts, " · ".join(heading), summary, world,
         )
 
         embed = discord.Embed(
@@ -166,6 +184,8 @@ class DistributionCog(commands.Cog):
             description=(
                 f"**{summary}**\n"
                 + " · ".join(f"{label}: {counts.get(key, 0)}" for key, label in ROWS)
+                + ("\n🌍 " + " · ".join(f"{label}: {world[key]:.0%}" for key, label in ROWS)
+                   if world else "")
             ),
             color=0xE0A526,
         )

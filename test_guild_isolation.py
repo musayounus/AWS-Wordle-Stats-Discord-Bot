@@ -17,14 +17,17 @@ import asyncpg
 
 import config
 from cogs.admin import import_history
+from cogs.distribution import DistributionCog
 from cogs.events import EventsCog
 from cogs.help import HelpCog
+from cogs.leaderboard import LeaderboardCog
+from cogs.puzzle import PuzzleCog
 from cogs.server import ServerCog, purge_departed_guilds
 from cogs.streaks import StreaksCog
 from db.migrate import MIGRATIONS, migrate
 from db.pool import bind_guild
-from utils import awards, guild_context as gc
-from utils.admin_helpers import wordle_date_for_number
+from utils import awards, guild_context as gc, worldwide
+from utils.admin_helpers import open_puzzles, wordle_date_for_number
 from utils.guild_data import GUILD_TABLES, delete_guild, delete_player
 from utils.leaderboard import generate_count_board_embed, generate_leaderboard_embed
 from utils.parsing import close_day, find_result, is_timely
@@ -139,9 +142,17 @@ class World:
             pass
         assert await migrate(conn, HOME) == [
             "000_baseline.sql", "001_multi_guild.sql", "002_summary_channel.sql",
-            "003_shared_awards.sql", "004_worldwide_results.sql"]
+            "003_shared_awards.sql", "004_worldwide_results.sql",
+            "005_puzzle_results.sql"]
         assert await migrate(conn) == [], "running it again must do nothing"
         await conn.close()
+
+        # Never the real site: the world averages 4.5 on every puzzle, and it is CRANE.
+        async def download():
+            return {str(n): {"num": n, "answer": "CRANE", "sample": 1_800_000,
+                             "individual": [0, 5, 15, 30, 25, 15], "cumulative": [0, 5, 20, 50, 75, 90]}
+                    for n in range(1700, TODAY + 1)}
+        worldwide.download = download
 
         self.pool = await asyncpg.create_pool(self.dsn, min_size=1, max_size=3, setup=bind_guild)
         gc._cache.clear()
@@ -495,7 +506,7 @@ async def check_ties_share_every_award(w):
     assert {k: set(v) for k, v in won.items()} == {
         "champion": {SAM, ALEX}, "average": {SAM, ALEX}, "uncontended": {SAM, ALEX},
         "solve": {SAM, ALEX}, "metronome": {KIM, KIM + 1}, "improved": {SAM, ALEX},
-        "streak": everyone, "best_month": {SAM, ALEX}}, won
+        "streak": everyone, "world": {SAM, ALEX}, "best_month": {SAM, ALEX}}, won
     assert all(len(v) == len(set(v)) for v in won.values()), "named once each, however many days tied"
     assert {r["user_id"] for r in months} == {SAM, ALEX}
     said = [m for m in ch.sent if isinstance(m, str) and "Congratulations" in m]
@@ -506,6 +517,54 @@ async def check_ties_share_every_award(w):
     month = next(m for m in ch.sent if not isinstance(m, str) and "December 2026 Awards" in m.title)
     assert [f.name for f in month.fields] == ["🧠 Solve of the Month", "💀 Hardest Wordle of the Month"]
     assert "December 2026" in said[0] and "Q4 2026" in said[1] and "Champions of 2026" in said[2]
+
+
+async def check_the_world_comparison(w):
+    g, ch, n = Guild(2424, [user(SAM, "Sam")]), Channel(24), TODAY - 3
+    s = await gc.update_settings(w.pool, g.id, timezone="Asia/Riyadh")
+    at = wall("Asia/Riyadh", n + 1, 0, 5)
+    await w.events.on_message(summary(g, ch, [f"👑 3/6: <@{SAM}>", f"X/6: <@{ALEX}>"], 9, at))
+    board = next(m for m in ch.sent if not isinstance(m, str) and "Leaderboard" in m.title)
+    # 3 and a fail (7) against 0*1 + 5*2 + 15*3 + 30*4 + 25*5 + 15*6 + 10*7, over 100
+    assert "averaged **5.00**, the world **4.6**. The world won by 0.40" in board.fields[-1].value
+
+    async def ask(cog, command, *args, **kwargs):
+        i = Interaction(g.id)
+        i.user, i.guild = user(SAM, "Sam"), g
+        with gc.using(s):
+            await command.callback(cog, i, *args, **kwargs)
+        return i.replies[-1]
+
+    every = types.SimpleNamespace(value="all")     # whatever quarter it is today
+    stats = LeaderboardCog(w.bot)
+    text = (await ask(stats, LeaderboardCog.stats)).fields[-1]
+    assert text.name == "🌍 You vs the World" and "**1.60** better" in text.value, text.value
+    puzzle = PuzzleCog(w.bot)
+    e = await ask(puzzle, PuzzleCog.puzzle, n)
+    assert "CRANE" in e.title and "**X** 10%" in e.fields[0].value
+    assert e.fields[1].value.splitlines()[0].startswith("**3/6** ") and "**X/6** " in e.fields[1].value
+    e = await ask(puzzle, PuzzleCog.puzzle, TODAY - 1 if TODAY - 1 >= open_puzzles()[0] else TODAY)
+    assert "CRANE" not in e.title + e.description, "an open puzzle's answer stays secret"
+    chart = await ask(DistributionCog(w.bot), DistributionCog.distribution, season=every)
+    assert "🌍 1: 0% · 2: 5%" in chart.description, chart.description
+
+    # The site is down and our copy is empty: everything still works, just without it.
+    async def down():
+        raise OSError("no route")
+    real, worldwide.download, worldwide._last_try = worldwide.download, down, None
+    try:
+        async with w.pool.acquire() as c:
+            await c.execute("DELETE FROM puzzle_results")
+        ch.sent.clear()
+        await w.events.on_message(summary(g, ch, [f"👑 4/6: <@{SAM}> <@{ALEX}>"], 10,
+                                          at + datetime.timedelta(days=1)))
+        assert any("Leaderboard" in m.title for m in ch.sent if not isinstance(m, str))
+        assert not any("🌍" in f.value for m in ch.sent if not isinstance(m, str) for f in m.fields)
+        for reply in (await ask(stats, LeaderboardCog.stats), await ask(puzzle, PuzzleCog.puzzle, n),
+                      await ask(DistributionCog(w.bot), DistributionCog.distribution, season=every)):
+            assert "🌍" not in str(reply.to_dict()), reply.to_dict()
+    finally:
+        worldwide.download, worldwide._last_try = real, None
 
 
 async def check_past_streak_ties_are_credited(w):
@@ -534,30 +593,17 @@ async def check_past_streak_ties_are_credited(w):
 
 
 async def check_an_open_puzzles_answer_stays_secret(w):
-    real = awards.fetch_answer, awards.fetch_worldwide
-
-    async def answer(_):
-        return "CRANE"
-
-    async def worldwide(_):
-        return {"cumulative": [0, 2, 7, 20, 41, 70], "individual": [0, 2, 5, 13, 21, 29],
-                "sample": 1779858}
-
-    awards.fetch_answer, awards.fetch_worldwide = answer, worldwide
-    try:
-        with gc.using(await gc.get_settings(w.pool, 1414)):
-            async with w.pool.acquire() as c:
-                for n, word in ((TODAY - 5, True), (TODAY, False)):
-                    d = wordle_date_for_number(n)
-                    await c.executemany(
-                        "INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
-                        "VALUES ($1, 'P', $2, $3, NULL)", [(u, n, d) for u in range(1, 9)])
-                    won = await awards.compute_awards(c, d, d + datetime.timedelta(days=1), 1)
-                    for award in ("hardest", "solve"):
-                        for shown in ("CRANE", "🌍 Worldwide"):
-                            assert (shown in won[award][0]["detail"]) == word, won[award]
-    finally:
-        awards.fetch_answer, awards.fetch_worldwide = real
+    with gc.using(await gc.get_settings(w.pool, 1414)):
+        async with w.pool.acquire() as c:
+            for n, word in ((TODAY - 5, True), (TODAY, False)):
+                d = wordle_date_for_number(n)
+                await c.executemany(
+                    "INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
+                    "VALUES ($1, 'P', $2, $3, NULL)", [(u, n, d) for u in range(1, 9)])
+                won = await awards.compute_awards(c, d, d + datetime.timedelta(days=1), 1)
+                for award in ("hardest", "solve"):
+                    for shown in ("CRANE", "🌍 Worldwide"):
+                        assert (shown in won[award][0]["detail"]) == word, won[award]
 
 
 async def check_big_servers_need_no_query_per_player(w):
