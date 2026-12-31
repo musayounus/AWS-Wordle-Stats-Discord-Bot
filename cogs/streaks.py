@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 from utils.parsing import calculate_streak
 from utils.admin_helpers import NOT_VOIDED_SQL, load_voided_set, load_voided_sets
+from utils.i18n import t
 from utils.range_filters import build_era_filter
 
 class StreaksCog(commands.Cog):
@@ -31,7 +32,8 @@ class StreaksCog(commands.Cog):
             voided = await load_voided_set(conn, interaction.user.id)
         wordles = [r["wordle_number"] for r in rows]
         streak_count = calculate_streak(wordles, voided=voided)
-        await interaction.followup.send(f"🔥 Your current streak is **{streak_count}** Wordles in a row.")
+        await interaction.followup.send(
+            t("🔥 Your current streak is **{n}** Wordles in a row.", n=streak_count))
 
     @app_commands.command(
         name="streaks",
@@ -59,13 +61,13 @@ class StreaksCog(commands.Cog):
                 results.append((user["username"], streak_count))
         if not results:
             await interaction.followup.send(
-                "🔥 No streaks yet."
+                t("🔥 No streaks yet.")
             )
             return
         results.sort(key=lambda x: x[1], reverse=True)
-        embed = discord.Embed(title="🔥 Top Streaks 🔥", color=0xff9900)
+        embed = discord.Embed(title=t("🔥 Top Streaks 🔥"), color=0xff9900)
         for idx, (user, streak_count) in enumerate(results[:15], start=1):
-            embed.add_field(name=f"#{idx} {user}", value=f"{streak_count} in a row", inline=False)
+            embed.add_field(name=f"#{idx} {user}", value=t("{n} in a row", n=streak_count), inline=False)
         await interaction.followup.send(embed=embed)
 
 async def setup(bot):

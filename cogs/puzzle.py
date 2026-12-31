@@ -4,6 +4,7 @@ from discord.ext import commands
 
 from utils.admin_helpers import open_puzzles, reject_bad_wordle, wordle_date_for_number
 from utils.awards import name_all, wordle_label
+from utils.i18n import full_date, t
 from utils.worldwide import results, worldwide_line
 
 
@@ -33,24 +34,24 @@ class PuzzleCog(commands.Cog):
         over = number < open_puzzles()[0]
         label = wordle_label(number, world["answer"] if world and over else None)
         embed = discord.Embed(
-            title=f"🧩 {label}", description=f"{wordle_date_for_number(number):%d %B %Y}",
+            title=f"🧩 {label}", description=full_date(wordle_date_for_number(number)),
             color=0xE0A526)
         if not over:
-            embed.description += "\nStill open somewhere in the world, so no answer yet."
+            embed.description += "\n" + t("Still open somewhere in the world, so no answer yet.")
         if voided:
-            embed.description += "\nThis puzzle doesn't count in this server."
+            embed.description += "\n" + t("This puzzle doesn't count in this server.")
         if world:
             shares = [*world["guesses"], max(0, 100 - sum(world["guesses"]))]
-            embed.add_field(name="The world", inline=False, value=(
+            embed.add_field(name=t("The world"), inline=False, value=(
                 worldwide_line(world) + "\n"
                 + " · ".join(f"**{n}** {p}%" for n, p in zip("123456X", shares))))
         by_result = {}
         for r in rows:
             by_result.setdefault(r["attempts"], []).append(
                 discord.utils.escape_markdown(r["username"]))
-        embed.add_field(name="Your group", inline=False, value="\n".join(
+        embed.add_field(name=t("Your group"), inline=False, value="\n".join(
             f"**{n or 'X'}/6** {name_all(names)}" for n, names in by_result.items())[:1024]
-            or "Nobody here has a result for this one.")
+            or t("Nobody here has a result for this one."))
         await interaction.followup.send(embed=embed)
 
 

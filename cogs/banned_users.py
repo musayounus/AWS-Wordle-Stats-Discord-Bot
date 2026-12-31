@@ -2,6 +2,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.i18n import t
+
 class BannedUsersCog(commands.Cog):
     """Anyone can run this to see who’s banned."""
 
@@ -17,12 +19,12 @@ class BannedUsersCog(commands.Cog):
         async with self.bot.pg_pool.acquire() as conn:
             rows = await conn.fetch("SELECT user_id, username FROM banned_users ORDER BY username")
         if not rows:
-            await interaction.followup.send("🚫 No users are currently banned.")
+            await interaction.followup.send(t("🚫 No users are currently banned."))
             return
 
         text = "\n".join(f"- {r['username']} (`{r['user_id']}`)" for r in rows)
         embed = discord.Embed(
-            title="🚫 Banned Users",
+            title=t("🚫 Banned Users"),
             description=text,
             color=0x992d22
         )

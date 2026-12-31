@@ -10,6 +10,7 @@ import time
 
 import aiohttp
 
+from utils.i18n import t
 from utils.leaderboard import FAIL_PENALTY
 
 URL = "https://engaging-data.com/pages/scripts/wordlebot/wordlepuzzles.js"
@@ -81,13 +82,17 @@ def worldwide_line(row, attempts=None):
     """
     if row is None:
         return ""
-    line = (f"🌍 Worldwide ({row['players'] / 1e6:.1f}M players): {row['average']:.1f} "
-            f"average, {row['solved']}% solved it")
+    line = t("🌍 Worldwide ({players}M players): {average} average, {solved}% solved it",
+             players=f"{row['players'] / 1e6:.1f}", average=f"{row['average']:.1f}",
+             solved=row["solved"])
     if attempts:
         same = sum(row["guesses"][:attempts])
-        if same < 25:
-            line += (f", {f'only {same}%' if same else 'fewer than 1%'} in {attempts}"
-                     f"{' or fewer' if attempts > 1 else ''}")
+        if 0 < same < 25:
+            line += (t(", only {share}% in {n} or fewer", share=same, n=attempts) if attempts > 1
+                     else t(", only {share}% in 1", share=same))
+        elif not same:
+            line += (t(", fewer than 1% in {n} or fewer", n=attempts) if attempts > 1
+                     else t(", fewer than 1% in 1"))
     return line
 
 
@@ -96,7 +101,8 @@ def group_line(wordle_number, group_average, row):
     # Compare what is shown, so the difference always adds up for the reader.
     group, world = round(float(group_average), 2), round(float(row["average"]), 1)
     gap = round(world - group, 2)
-    verdict = (f"You beat the world by {gap:.2f}! 🎉" if gap > 0
-               else f"The world won by {-gap:.2f}." if gap < 0 else "Dead level with the world.")
-    return (f"🌍 Wordle #{wordle_number}: your group averaged **{group:.2f}**, "
-            f"the world **{world:.1f}**. {verdict}")
+    verdict = (t("You beat the world by {gap}! 🎉", gap=f"{gap:.2f}") if gap > 0
+               else t("The world won by {gap}.", gap=f"{-gap:.2f}") if gap < 0
+               else t("Dead level with the world."))
+    return t("🌍 Wordle #{number}: your group averaged **{group}**, the world **{world}**.",
+             number=wordle_number, group=f"{group:.2f}", world=f"{world:.1f}") + f" {verdict}"

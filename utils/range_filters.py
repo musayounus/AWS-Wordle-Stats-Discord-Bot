@@ -6,6 +6,7 @@ from discord import app_commands
 import config
 from utils.admin_helpers import wordle_date_for_number, wordle_today
 from utils.guild_context import current as current_guild
+from utils.i18n import month_and_year, month_name, t
 
 MONTH_CHOICES = [
     app_commands.Choice(name=calendar.month_name[m], value=m) for m in range(1, 13)
@@ -98,9 +99,9 @@ def build_era_filter(era="current", column="s.wordle_number"):
     """
     cutoff = int(current_guild().era_start_wordle)
     if era == "legacy":
-        return f"AND {column} < {cutoff}", "Legacy"
+        return f"AND {column} < {cutoff}", t("Legacy")
     if era == "combined":
-        return "", "Combined Eras"
+        return "", t("Combined Eras")
     return f"AND {column} >= {cutoff}", None
 
 
@@ -114,7 +115,7 @@ def build_date_filter(year=None, month=None, column="s.date"):
         return (
             f"AND EXTRACT(YEAR FROM {column}) = {int(year)} "
             f"AND EXTRACT(MONTH FROM {column}) = {int(month)}",
-            f"{calendar.month_name[int(month)]} {int(year)}",
+            month_and_year(int(year), int(month)),
         )
     if year is not None:
         return f"AND EXTRACT(YEAR FROM {column}) = {int(year)}", str(int(year))
@@ -122,7 +123,7 @@ def build_date_filter(year=None, month=None, column="s.date"):
         return (
             f"AND EXTRACT(MONTH FROM {column}) = {int(month)} "
             f"AND EXTRACT(YEAR FROM {column}) = EXTRACT(YEAR FROM CURRENT_DATE)",
-            calendar.month_name[int(month)],
+            month_name(int(month)),
         )
     return "", None
 
@@ -156,7 +157,7 @@ def build_window_filter(season="current", year=None, month=None, quarter=None,
     elif year is not None or month is not None:
         return build_date_filter(year=year, month=month, column=column)
     elif season == "all":
-        return "", "All Time"
+        return "", t("All Time")
     elif era != "current":
         return "", None
     else:
@@ -168,7 +169,7 @@ def build_window_filter(season="current", year=None, month=None, quarter=None,
     start, end = quarter_bounds(y, q)
     return (
         f"AND {column} >= DATE '{start}' AND {column} < DATE '{end}'",
-        f"Q{q} {y}",
+        t("Q{quarter} {year}", quarter=q, year=y),
     )
 
 

@@ -10,9 +10,10 @@ from discord.ext import commands, tasks
 
 import config
 from utils.guild_context import (
-    GuildSettings, forget_settings, get_settings, guild_lock, update_settings, using,
+    GuildSettings, forget_settings, get_settings, guild_lock, update_settings, use, using,
 )
 from utils.guild_data import delete_guild
+from utils.i18n import DISCORD_LOCALES, LANGUAGES, mark, t
 from utils.parsing import SUMMARY_HEADER, close_day, record_summary, safe_send
 from utils.worldwide import refresh
 
@@ -20,9 +21,9 @@ PURGE_AFTER = datetime.timedelta(days=30)
 WAITING_FOR = datetime.timedelta(days=7)    # how far back to look once a timezone is set
 
 POST_MODES = {
-    "lively": "Lively: the leaderboard after every share, plus personal bests and awards",
-    "balanced": "Balanced: one leaderboard a day, plus personal bests and awards",
-    "quiet": "Quiet: only monthly, quarterly and yearly results",
+    "lively": mark("Lively: the leaderboard after every share, plus personal bests and awards"),
+    "balanced": mark("Balanced: one leaderboard a day, plus personal bests and awards"),
+    "quiet": mark("Quiet: only monthly, quarterly and yearly results"),
 }
 
 TIMEZONES = sorted(available_timezones())
@@ -30,16 +31,16 @@ TIMEZONES = sorted(available_timezones())
 
 def welcome_embed():
     embed = discord.Embed(
-        title="👑 Crownle is ready",
-        description=(
+        title=t("👑 Crownle is ready"),
+        description=t(
             "I keep score for your daily Wordle: leaderboards, streaks, crowns, and "
             "awards every quarter and year. There's nothing you need to set up."
         ),
         color=0xF1C40F,
     )
     embed.add_field(
-        name="How scores get in", inline=False,
-        value=(
+        name=t("How scores get in"), inline=False,
+        value=t(
             "• The official Wordle app's daily summary is read automatically\n"
             "• Or paste your result from the New York Times: `Wordle 1,418 3/6`\n"
             "• Finished after the summary was posted, or in another time zone? "
@@ -47,35 +48,36 @@ def welcome_embed():
         ),
     )
     embed.add_field(
-        name="For admins", inline=False,
-        value=(
+        name=t("For admins"), inline=False,
+        value=t(
             "`/import` — run it in your Wordle channel to load past results\n"
-            "`/setup` — set your timezone, choose the channel and how much I post"
+            "`/setup` — set your language and timezone, choose the channel and how much I post"
         ),
     )
     embed.add_field(
-        name="Everyone", inline=False,
+        name=t("Everyone"), inline=False,
         value="`/leaderboard` · `/stats` · `/streaks` · `/help`",
     )
-    embed.set_footer(text="Not affiliated with The New York Times.")
+    embed.set_footer(text=t("Not affiliated with The New York Times."))
     return embed
 
 
 def settings_embed(settings: GuildSettings):
-    embed = discord.Embed(title="⚙️ Crownle settings", color=0xF1C40F)
+    embed = discord.Embed(title=t("⚙️ Crownle settings"), color=0xF1C40F)
     channel = (f"<#{settings.post_channel_id}>" if settings.post_channel_id
-               else "Wherever results are posted")
-    embed.add_field(name="Post channel", value=channel, inline=False)
+               else t("Wherever results are posted"))
+    embed.add_field(name=t("Language"), value=LANGUAGES[settings.language], inline=False)
+    embed.add_field(name=t("Post channel"), value=channel, inline=False)
     embed.add_field(
-        name="Timezone", inline=False,
-        value=settings.timezone or "Not set. I'll ask if a daily summary needs it",
+        name=t("Timezone"), inline=False,
+        value=settings.timezone or t("Not set. I'll ask if a daily summary needs it"),
     )
-    embed.add_field(name="Automatic posts", value=POST_MODES[settings.post_mode], inline=False)
+    embed.add_field(name=t("Automatic posts"), value=t(POST_MODES[settings.post_mode]), inline=False)
     embed.add_field(
-        name="Pasted results", inline=False,
-        value="Anyone can paste their own" if settings.allow_paste else "Admins only",
+        name=t("Pasted results"), inline=False,
+        value=t("Anyone can paste their own") if settings.allow_paste else t("Admins only"),
     )
-    embed.set_footer(text="Change any of these by running /setup with options.")
+    embed.set_footer(text=t("Change any of these by running /setup with options."))
     return embed
 
 
@@ -112,9 +114,12 @@ class ServerCog(commands.Cog):
         timezone="Your server's timezone, e.g. Europe/London",
         posts="How much to post automatically",
         pasted_results="Let anyone paste their own Wordle result",
+        language="The language I post in",
     )
     @app_commands.choices(posts=[
         app_commands.Choice(name=label, value=mode) for mode, label in POST_MODES.items()
+    ], language=[
+        app_commands.Choice(name=name, value=code) for code, name in LANGUAGES.items()
     ])
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.checks.has_permissions(manage_guild=True)
@@ -125,15 +130,17 @@ class ServerCog(commands.Cog):
         timezone: Optional[str] = None,
         posts: Optional[app_commands.Choice[str]] = None,
         pasted_results: Optional[bool] = None,
+        language: Optional[app_commands.Choice[str]] = None,
     ):
         if timezone is not None and timezone not in TIMEZONES:
             await interaction.response.send_message(
-                f"❌ I don't know the timezone `{timezone[:60]}`. Start typing a city and pick "
-                "one from the list, e.g. `Europe/London`.", ephemeral=True)
+                t("❌ I don't know the timezone `{name}`. Start typing a city and pick "
+                  "one from the list, e.g. `Europe/London`.", name=timezone[:60]), ephemeral=True)
             return
         if channel is not None and (missing := missing_permissions(channel)):
             await interaction.response.send_message(
-                f"❌ I can't post in {channel.mention} yet. I need: {', '.join(missing)}.",
+                t("❌ I can't post in {channel} yet. I need: {permissions}.",
+                  channel=channel.mention, permissions=", ".join(missing)),
                 ephemeral=True)
             return
 
@@ -146,19 +153,21 @@ class ServerCog(commands.Cog):
             changes["post_mode"] = posts.value
         if pasted_results is not None:
             changes["allow_paste"] = pasted_results
+        if language is not None:
+            changes["language"] = language.value
         before = await get_settings(self.bot.pg_pool, interaction.guild_id)
         settings = await update_settings(self.bot.pg_pool, interaction.guild_id, **changes)
+        use(settings)      # answer in the language just chosen
         await interaction.response.send_message(
-            "✅ Saved." if changes else None, embed=settings_embed(settings), ephemeral=True)
+            t("✅ Saved.") if changes else None, embed=settings_embed(settings), ephemeral=True)
 
         results = self.bot.get_channel(settings.last_channel_id or 0)
         if before.timezone is None and settings.timezone is not None and results is not None:
-            with using(settings):
-                added = await add_waiting_summaries(self.bot.pg_pool, results)
+            added = await add_waiting_summaries(self.bot.pg_pool, results)
             if added:
                 await interaction.followup.send(
-                    f"📥 Added {added} result(s) from daily summaries that were waiting for "
-                    "your timezone.", ephemeral=True)
+                    t("📥 Added {n} result(s) from daily summaries that were waiting for "
+                      "your timezone.", n=added), ephemeral=True)
 
     @setup_command.autocomplete("timezone")
     async def timezone_autocomplete(self, interaction: discord.Interaction, typed: str):
@@ -170,7 +179,12 @@ class ServerCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_guild_join(self, guild: discord.Guild):
-        await update_settings(self.bot.pg_pool, guild.id, left_at=None)
+        async with self.bot.pg_pool.acquire() as conn:
+            known = await conn.fetchval("SELECT 1 FROM guild_settings WHERE guild_id = $1", guild.id)
+        # A first guess. Whatever an admin chose before the bot was removed stays.
+        guess = DISCORD_LOCALES.get(str(guild.preferred_locale))
+        use(await update_settings(self.bot.pg_pool, guild.id, left_at=None,
+                                  **({"language": guess} if guess and not known else {})))
         print(f"➕ Joined a server ({len(self.bot.guilds)} total)", flush=True)
         channel = next(
             (c for c in [guild.system_channel, *guild.text_channels]

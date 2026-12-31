@@ -41,6 +41,7 @@ load_dotenv()
 import config
 
 from utils.guild_context import enter_guild
+from utils.i18n import CommandTranslator, t
 
 
 class GuildTree(app_commands.CommandTree):
@@ -49,25 +50,25 @@ class GuildTree(app_commands.CommandTree):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.guild_id is None:
             await interaction.response.send_message(
-                "I keep score per server, so use me inside one.", ephemeral=True)
+                t("I keep score per server, so use me inside one."), ephemeral=True)
             return False
         settings = await enter_guild(bot.pg_pool, interaction.guild_id)
         if (getattr(interaction.namespace, "era", None) == "legacy"
                 and not settings.era_start_wordle
                 and interaction.type is discord.InteractionType.application_command):
             await interaction.response.send_message(
-                "ℹ️ This server has only one era, so there's no legacy board to show.",
+                t("ℹ️ This server has only one era, so there's no legacy board to show."),
                 ephemeral=True)
             return False
         return not config.TESTING_MODE or await _testing_mode_check(interaction)
 
     async def on_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.MissingPermissions):
-            text = "⛔ You need the Manage Server permission to use this command."
+            text = t("⛔ You need the Manage Server permission to use this command.")
         elif isinstance(error, app_commands.CheckFailure):
             return  # interaction_check has already replied
         else:
-            text = "⚠️ Something went wrong. Please try again in a moment."
+            text = t("⚠️ Something went wrong. Please try again in a moment.")
             name = interaction.command.name if interaction.command else "?"
             print(f"❌ /{name} failed:\n"
                   + "".join(traceback.format_exception(error)), flush=True)
@@ -152,6 +153,7 @@ async def setup_hook():
 
     # 3) Sync slash commands globally & to test guild (if TEST_GUILD_ID is set)
     try:
+        await bot.tree.set_translator(CommandTranslator())
         await bot.tree.sync()
         if config.TEST_GUILD_ID:
             await bot.tree.sync(guild=discord.Object(id=config.TEST_GUILD_ID))

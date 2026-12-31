@@ -24,6 +24,7 @@ class GuildSettings:
     era_start_wordle: int = 0
     monthly_min_games: Optional[int] = None
     quarterly_min_games: Optional[int] = None
+    language: str = "en"
     joined_at: Optional[datetime.datetime] = None
     left_at: Optional[datetime.datetime] = None
 
@@ -48,6 +49,11 @@ def current() -> GuildSettings:
 def current_guild_id() -> Optional[int]:
     settings = _current.get()
     return settings.guild_id if settings else None
+
+
+def current_language() -> str:
+    settings = _current.get()
+    return settings.language if settings else "en"
 
 
 def use(settings: Optional[GuildSettings]) -> None:

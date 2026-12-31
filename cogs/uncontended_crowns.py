@@ -2,6 +2,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.i18n import mark, t
 from utils.leaderboard import generate_count_board_embed
 from utils.range_filters import (
     MONTH_CHOICES, ERA_CHOICES, QUARTER_CHOICES, SEASON_CHOICES, window_kwargs,
@@ -40,10 +41,10 @@ class UncontendedCrownsCog(commands.Cog):
         embed, empty = await generate_count_board_embed(
             self.bot,
             table="uncontended_crowns",
-            title="🥇 Uncontended Leaderboard 🥇",
-            value_label="Uncontended 🥇",
+            title=t("🥇 Uncontended Leaderboard 🥇"),
+            value_label=(mark("{n} Uncontended 🥇"), mark("{n} Uncontended 🥇")),
             colour=discord.Color.gold(),
-            empty_message="🥇 No uncontended data for this range.",
+            empty_message=t("🥇 No uncontended data for this range."),
             window=window_kwargs(season=season, year=year, month=month, quarter=quarter),
             era=era.value if era else "current",
             min_games=min_games,

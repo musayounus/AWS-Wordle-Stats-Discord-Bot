@@ -14,6 +14,7 @@ from utils.admin_helpers import (
     wordle_date_for_number,
 )
 from utils.guild_context import current, guild_lock, update_settings
+from utils.i18n import mark, t
 from utils.leaderboard import FAIL_PENALTY, generate_leaderboard_embed
 from utils.range_filters import (
     build_era_filter,
@@ -22,6 +23,8 @@ from utils.range_filters import (
     snapshot_comparable,
 )
 from utils import awards as awards_mod, worldwide
+from utils.achievements import new_achievements
+from utils.story import daily_story
 from utils.user_resolver import (
     build_cache_from_mentions,
     extract_user_tokens,
@@ -30,7 +33,7 @@ from utils.user_resolver import (
 
 SUMMARY_HEADER = "Here are yesterday's results:"
 
-NEED_TIMEZONE = (
+NEED_TIMEZONE = mark(
     "🕛 I can't tell which day this summary is for until I know your timezone. Once an "
     "admin sets it with `/setup`, I'll add these results."
 )
@@ -142,9 +145,11 @@ def output_channel(bot, fallback):
 def late_tip():
     """What a player the daily summary missed can do. Puzzles end at different times
     around the world, so someone can finish after it is posted."""
-    how = ("Share or paste your result" if current().allow_paste
-           else "Share your result from the Wordle app")
-    return f"Finished late and missed the daily summary? {how} and it still counts."
+    if current().allow_paste:
+        return t("Finished late and missed the daily summary? Share or paste your result "
+                 "and it still counts.")
+    return t("Finished late and missed the daily summary? Share your result from the Wordle "
+             "app and it still counts.")
 
 
 async def remember_channel(bot, channel):
@@ -209,11 +214,13 @@ async def milestone(conn, user_id, wordle_number, attempts, already_known):
     if already_known and not lively:
         return None
     if attempts == 1:
-        return f"This person <@{user_id}> got it in **1/6**... You didn't cheat now, did you?.."
+        return t("This person {who} got it in **1/6**... You didn't cheat now, did you?..",
+                 who=f"<@{user_id}>")
     if previous_best is None and not lively:
         return None
     if previous_best is None or attempts < previous_best:
-        return f"<@{user_id}> just beat their personal best with **{attempts}/6**. Good Job 👍"
+        return t("{who} just beat their personal best with **{n}/6**. Good Job 👍",
+                 who=f"<@{user_id}>", n=attempts)
     return None
 
 
@@ -496,7 +503,7 @@ async def parse_summary_message(bot, message):
         wordle_number, notes, _ = recorded
         await remember_channel(bot, message.channel)
         if wordle_number is None:
-            await safe_send(message.channel, NEED_TIMEZONE)
+            await safe_send(message.channel, t(NEED_TIMEZONE))
             return
         await post_day_results(
             bot, output_channel(bot, message.channel), wordle_number, message.id, notes)
@@ -639,7 +646,8 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
         # diffing against it would show every player swinging wildly on the
         # first day of a season. Drop the arrows for that one post instead.
         deltas = {}
-        if prior and snapshot_comparable(prior[0]["wordle_number"], summary_season):
+        comparable = bool(prior) and snapshot_comparable(prior[0]["wordle_number"], summary_season)
+        if comparable:
             for r in current_ranks:
                 yr = prior_by_user.get(r["user_id"])
                 if yr is None:
@@ -689,8 +697,12 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
               AND {NOT_VOIDED_SQL.format(alias='s')}
             """, wordle_number)
         world = await worldwide.results(conn, wordle_number) if group["players"] > 1 else None
-        comparison = (worldwide.group_line(wordle_number, group["average"], world)
-                      if world else None)
+        # What the day was about, for the bottom of the daily post.
+        highlights = "" if settings.post_mode == "quiet" else "\n".join(filter(None, (
+            await daily_story(conn, wordle_number, current_ranks,
+                              prior_by_user if comparable else {}),
+            worldwide.group_line(wordle_number, group["average"], world) if world else "",
+            await new_achievements(conn, wordle_number))))
 
         award_posts = []
 
@@ -781,15 +793,14 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
         settings.post_mode == "lively" and (ranks_changed or not seen["week"])
     ):
         embed = await generate_leaderboard_embed(bot, deltas=deltas, **summary_window)
-        if comparison:
-            embed.add_field(name="\u200b", value=comparison, inline=False)
+        if highlights:
+            embed.add_field(name="\u200b", value=highlights[:1024], inline=False)
         embed.set_footer(text=late_tip())
         await safe_send(channel, embed=embed)
-    elif comparison and settings.post_mode == "lively":
-        await safe_send(channel, comparison)
+    elif highlights and settings.post_mode == "lively":
+        await safe_send(channel, highlights)
 
     if not seen["month"] and prev_winners:
-        month_name = datetime.date(prev_year, prev_month_num, 1).strftime("%B %Y")
         monthly_embed = await generate_leaderboard_embed(
             bot, year=prev_year, month=prev_month_num,
             min_games=month_floor,
@@ -797,11 +808,11 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
         await safe_send(channel, embed=monthly_embed)
         await safe_send(
             channel,
-            "🏆 Congratulations to "
-            + awards_mod.name_all([f"<@{w['user_id']}>" for w in prev_winners], " and ")
-            + " for taking "
-            f"**1st place in {month_name}** with an average of "
-            f"**{prev_winners[0]['avg_attempts']}** over {prev_winners[0]['games_played']} games! 🎉"
+            t("🏆 Congratulations to {who} for taking **1st place in {month}** with an average "
+              "of **{average}** over {games} games! 🎉",
+              who=awards_mod.name_all([f"<@{w['user_id']}>" for w in prev_winners], t(" and ")),
+              month=awards_mod.period_label("month", prev_year, prev_month_num),
+              average=prev_winners[0]["avg_attempts"], games=prev_winners[0]["games_played"])
         )
 
     if month_awards:

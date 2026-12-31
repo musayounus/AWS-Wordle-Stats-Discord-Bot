@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 from utils.leaderboard import FAIL_PENALTY, generate_leaderboard_embed
 from utils.admin_helpers import NOT_VOIDED_SQL, load_voided_set
+from utils.i18n import t
 from utils.parsing import calculate_streak
 from utils.range_filters import (
     MONTH_CHOICES, ERA_CHOICES, QUARTER_CHOICES, SEASON_CHOICES,
@@ -79,7 +80,7 @@ class LeaderboardCog(commands.Cog):
         async with self.bot.pg_pool.acquire() as conn:
             is_banned = await conn.fetchval("SELECT 1 FROM banned_users WHERE user_id = $1", target_user.id)
             if is_banned:
-                await interaction.followup.send("⛔ This user is banned from leaderboards.")
+                await interaction.followup.send(t("⛔ This user is banned from leaderboards."))
                 return
 
             stats = await conn.fetchrow(f"""
@@ -125,37 +126,41 @@ class LeaderboardCog(commands.Cog):
 
         if not stats or stats['games_played'] == 0:
             await interaction.followup.send(
-                f"ℹ️ No Wordle scores found for {target_user.display_name}."
+                t("ℹ️ No Wordle scores found for {name}.", name=target_user.display_name)
             )
             return
 
-        title = f"📊 Wordle Stats for {target_user.display_name}"
+        title = t("📊 Wordle Stats for {name}", name=target_user.display_name)
         if era_suffix:
             title += f" — {era_suffix}"
         if exclude_fails:
-            title += " — no-fail avg"
+            title += " — " + t("no-fail avg")
         embed = discord.Embed(title=title, color=0x3498db)
         
         avg_score = f"{stats['avg_score']:.2f}" if stats['avg_score'] is not None else "—"
         best_score = stats['best_score'] or "—"
         
-        embed.add_field(name="Best Score", value=best_score, inline=True)
-        embed.add_field(name="Avg Score", value=avg_score, inline=True)
-        embed.add_field(name="Fails (X/6)", value=stats['fails'], inline=True)
-        embed.add_field(name="Games Played", value=stats['games_played'], inline=True)
-        embed.add_field(name="Last Played", value=stats['last_game'] or "—", inline=True)
+        embed.add_field(name=t("Best Score"), value=best_score, inline=True)
+        embed.add_field(name=t("Avg Score"), value=avg_score, inline=True)
+        embed.add_field(name=t("Fails (X/6)"), value=stats['fails'], inline=True)
+        embed.add_field(name=t("Games Played"), value=stats['games_played'], inline=True)
+        embed.add_field(name=t("Last Played"), value=stats['last_game'] or "—", inline=True)
         if streak_count > 0:
-            embed.add_field(name="Current Streak 🔥", value=f"{streak_count} in a row", inline=True)
+            embed.add_field(name=t("Current Streak 🔥"), value=t("{n} in a row", n=streak_count), inline=True)
 
         if world and world["games"]:
             gap = world["world"] - world["own"]
-            verdict = (f"**{gap}** better than the world 🎉" if gap > 0
-                       else f"**{-gap}** behind the world" if gap < 0 else "Level with the world")
+            verdict = (t("**{gap}** better than the world", gap=gap) + " 🎉" if gap > 0
+                       else t("**{gap}** behind the world", gap=-gap) if gap < 0
+                       else t("Level with the world"))
+            same = (t("{own} against {world}, on the same puzzle", own=world["own"], world=world["world"])
+                    if world["games"] == 1 else
+                    t("{own} against {world}, on the same {n} puzzles", own=world["own"],
+                      world=world["world"], n=world["games"]))
             embed.add_field(
-                name="🌍 You vs the World" if target_user == interaction.user
-                else f"🌍 {target_user.display_name} vs the World",
-                value=(f"{verdict}\n{world['own']} against {world['world']}, on the same "
-                       f"{world['games']} puzzle{'' if world['games'] == 1 else 's'}"),
+                name=t("🌍 You vs the World") if target_user == interaction.user
+                else t("🌍 {name} vs the World", name=target_user.display_name),
+                value=f"{verdict}\n{same}",
                 inline=False)
 
         await interaction.followup.send(embed=embed)

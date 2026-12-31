@@ -1,6 +1,7 @@
 import discord
 
 from utils.admin_helpers import NOT_VOIDED_SQL
+from utils.i18n import t
 from utils.range_filters import build_era_filter, build_window_filter
 
 # Penalty attempts value for X/6 fails in avg calculations. NULLs in scores.attempts
@@ -81,26 +82,19 @@ async def generate_leaderboard_embed(
             print(f"Error generating leaderboard: {e}")
             raise
 
-    title = "🏆 Wordle Leaderboard"
-    title += f" ({title_suffix})" if title_suffix else " (All Time)"
+    title = t("🏆 Wordle Leaderboard") + f" ({title_suffix or t('All Time')})"
     if era_suffix:
         title += f" — {era_suffix}"
     if exclude_fails:
-        title += " — no-fail avg"
+        title += " — " + t("no-fail avg")
     if min_games:
-        title += f" — ≥{int(min_games)} games"
+        title += " — " + t("≥{n} games", n=int(min_games))
     embed = discord.Embed(title=title, color=0x00ff00)
 
     if not leaderboard_rows:
-        embed.description = "No scores yet for this range."
+        embed.description = t("No scores yet for this range.")
     else:
         for idx, row in enumerate(leaderboard_rows, start=1):
-            emoji_best = "🧠" if row['best_score'] == 1 else ""
-            emoji_fail = "💀" if row['fails'] > 0 else ""
-
-            avg_score = f"{row['avg_attempts']:.2f}" if row['avg_attempts'] is not None else "—"
-            best_score = row['best_score'] or "—"
-
             # Trailing, so the arrow always sits at the end of the line
             # regardless of how long the name is.
             arrow = ""
@@ -113,25 +107,28 @@ async def generate_leaderboard_embed(
 
             embed.add_field(
                 name=f"#{idx} {row['username']}{arrow}",
-                value=(f"Avg: {avg_score} | Best: {best_score} {emoji_best}\n"
-                       f"Games: {row['games_played']} | Fails: {row['fails']} {emoji_fail}"),
+                value=_record(row),
                 inline=False
             )
 
         if user_rank_row and user_rank_row['user_id'] not in [r['user_id'] for r in leaderboard_rows]:
-            avg_score = f"{user_rank_row['avg_attempts']:.2f}" if user_rank_row['avg_attempts'] is not None else "—"
-            best_score = user_rank_row['best_score'] or "—"
-            emoji_best = "🧠" if user_rank_row['best_score'] == 1 else ""
-            emoji_fail = "💀" if user_rank_row['fails'] > 0 else ""
-            
             embed.add_field(
-                name=f"⬇️ Your Rank: #{user_rank_row['rank']} {user_rank_row['username']}",
-                value=(f"Avg: {avg_score} | Best: {best_score} {emoji_best}\n"
-                       f"Games: {user_rank_row['games_played']} | Fails: {user_rank_row['fails']} {emoji_fail}"),
+                name=t("⬇️ Your Rank: #{rank} {name}",
+                       rank=user_rank_row["rank"], name=user_rank_row["username"]),
+                value=_record(user_rank_row),
                 inline=False
             )
 
     return embed
+
+
+def _record(row):
+    """The two lines under a player's name."""
+    return t("Avg: {avg} | Best: {best} {brain}\nGames: {games} | Fails: {fails} {skull}",
+             avg=f"{row['avg_attempts']:.2f}" if row["avg_attempts"] is not None else "—",
+             best=row["best_score"] or "—", brain="🧠" if row["best_score"] == 1 else "",
+             games=row["games_played"], fails=row["fails"], skull="💀" if row["fails"] > 0 else "")
+
 
 async def generate_count_board_embed(
     bot, table, title, value_label, colour, empty_message,
@@ -145,6 +142,8 @@ async def generate_count_board_embed(
 
     `window` is the dict from range_filters.window_kwargs(). Every table is
     aliased `s`, so all three share one date column.
+
+    `value_label` is a pair of texts for a player's total: for exactly one, and for more.
 
     Pass `guild` to render current server nicknames rather than the username
     stored when the row was written.
@@ -191,15 +190,13 @@ async def generate_count_board_embed(
     if era_suffix:
         title += f" — {era_suffix}"
     if min_games:
-        title += f" — ≥{int(min_games)} games"
+        title += " — " + t("≥{n} games", n=int(min_games))
 
     embed = discord.Embed(title=title, color=colour)
     for idx, row in enumerate(rows, start=1):
-        # "Crowns 👑" reads "Crown 👑" for exactly one.
-        label = value_label.replace("s ", " ", 1) if row["total"] == 1 else value_label
         embed.add_field(
             name=f"#{idx} {_display_name(row, guild)}",
-            value=f"{row['total']} {label}",
+            value=t(value_label[row["total"] > 1], n=row["total"]),
             inline=False,
         )
     return embed, None
@@ -213,4 +210,4 @@ def _display_name(row, guild=None):
         member = guild.get_member(row["user_id"])
         if member is not None:
             return member.display_name
-    return row["display_name"] or f"User ID {row['user_id']}"
+    return row["display_name"] or t("User ID {id}", id=row["user_id"])

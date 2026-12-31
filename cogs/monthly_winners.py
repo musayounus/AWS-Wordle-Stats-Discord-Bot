@@ -1,4 +1,3 @@
-import datetime
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -6,6 +5,7 @@ from discord.ext import commands
 from utils.admin_helpers import wordle_date_for_number
 from utils.awards import name_all
 from utils.guild_context import current
+from utils.i18n import month_and_year, t
 from utils.range_filters import ERA_CHOICES
 
 
@@ -36,16 +36,16 @@ class MonthlyWinnersCog(commands.Cog):
         boundary = f"({began.year}, {began.month})"
         if era_value == "legacy":
             era_clause = f"WHERE (year, month) < {boundary}"
-            empty_msg = "📅 No legacy monthly winners recorded."
-            title_suffix = " — Legacy"
+            empty_msg = t("📅 No legacy monthly winners recorded.")
+            title_suffix = " — " + t("Legacy")
         elif era_value == "combined":
             era_clause = ""
-            empty_msg = "📅 No monthly winners recorded."
-            title_suffix = " — Combined Eras"
+            empty_msg = t("📅 No monthly winners recorded.")
+            title_suffix = " — " + t("Combined Eras")
         else:
             era_clause = f"WHERE (year, month) >= {boundary}"
             empty_msg = (
-                "📅 No monthly winners recorded yet — the first lands at the start of next month."
+                t("📅 No monthly winners recorded yet — the first lands at the start of next month.")
             )
             title_suffix = ""
 
@@ -62,12 +62,12 @@ class MonthlyWinnersCog(commands.Cog):
             await interaction.followup.send(empty_msg)
             return
 
-        embed = discord.Embed(title=f"🏆 Monthly Winners 🏆{title_suffix}", color=0xf1c40f)
+        embed = discord.Embed(title=t("🏆 Monthly Winners 🏆") + title_suffix, color=0xf1c40f)
         months = {}
         for r in rows:
             months.setdefault((r["year"], r["month"]), []).append(r)
         for (year, month), winners in list(months.items())[:25]:
-            month_name = datetime.date(year, month, 1).strftime("%B %Y")
+            month_name = month_and_year(year, month)
             names = []
             for r in winners:
                 member = interaction.guild.get_member(r["user_id"]) if interaction.guild else None
@@ -76,7 +76,7 @@ class MonthlyWinnersCog(commands.Cog):
                 name=month_name,
                 value=(
                     f"👑 {name_all(names)}\n"
-                    f"Avg: {r['avg_attempts']} | Games: {r['games_played']}"
+                    + t("Avg: {avg} | Games: {games}", avg=r["avg_attempts"], games=r["games_played"])
                 ),
                 inline=False,
             )

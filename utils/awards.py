@@ -33,6 +33,7 @@ from utils.admin_helpers import (
     NOT_VOIDED_SQL, load_voided_sets, open_puzzles, wordle_date_for_number,
 )
 from utils.guild_context import current
+from utils.i18n import mark, month_and_year, month_name, t
 from utils.leaderboard import FAIL_PENALTY
 from utils.range_filters import quarter_bounds, quarter_of
 from utils.worldwide import worldwide_line
@@ -62,6 +63,10 @@ FIELDS = (
     ("hardest", "💀", "Hardest Wordle of the Quarter", "Hardest Wordle of the Year",
      "Hardest Wordle"),
 )
+
+# The monthly post has these two alone.
+MONTH_LABELS = {"solve": mark("Solve of the Month"),
+                "hardest": mark("Hardest Wordle of the Month")}
 
 # (category, emoji, compact label) in announcement order, for the listing cogs.
 COMPACT_FIELDS = tuple((c, emoji, compact) for c, emoji, _, _, compact in FIELDS)
@@ -520,8 +525,9 @@ async def puzzle_awards(conn, start, end):
         for w in solves:
             label, stats = facts.get(w["wordle_number"], (wordle_label(w["wordle_number"]), None))
             shown = "X" if w["attempts"] is None else w["attempts"]
-            detail = (f"{shown}/6 on {label} ({w['date']}) — the rest of the group averaged "
-                      f"{w['others_avg']} across {w['others']} players")
+            detail = t("{result}/6 on {puzzle} ({date}) — the rest of the group averaged "
+                       "{average} across {n} players", result=shown, puzzle=label,
+                       date=w["date"], average=w["others_avg"], n=w["others"])
             awards["solve"].append({
                 "user_id": w["user_id"], "username": w["username"],
                 "metric": w["metric"], "games_played": None,
@@ -530,8 +536,9 @@ async def puzzle_awards(conn, start, end):
     hard = await hardest_wordle(conn, start, end)
     if hard is not None:
         label, stats = await puzzle_facts(conn, hard["wordle_number"])
-        detail = (f"{label} ({hard['date']}) — the group averaged {hard['metric']} with "
-                  f"{hard['fails']} fails across {hard['players']} players")
+        detail = t("{puzzle} ({date}) — the group averaged {average} with {fails} fails "
+                   "across {n} players", puzzle=label, date=hard["date"],
+                   average=hard["metric"], fails=hard["fails"], n=hard["players"])
         awards["hardest"] = [{
             "user_id": None, "username": None,
             "metric": hard["metric"], "games_played": hard["players"],
@@ -552,14 +559,16 @@ async def compute_awards(conn, start, end, min_games):
                 for w in winners]
 
     award("average", await best_average(conn, start, end, min_games), "metric",
-          lambda w: f"{w['metric']} average over {w['games_played']} games")
+          lambda w: t("{average} average over {games} games",
+                      average=w["metric"], games=w["games_played"]))
 
     award("uncontended", await most_uncontended(conn, start, end), "metric",
-          lambda w: f"{w['metric']} uncontended crowns")
+          lambda w: t("{n} uncontended crowns", n=w["metric"]))
 
-    award("champion", await champion(conn, start, end, min_games), "score", lambda w: (
-        f"{w['score']}/100 — {w['avg']:.2f} avg, {w['crowns']} crowns, "
-        f"{w['uncons']} uncontended, best solve +{w['solve']:.2f}, {w['games']} games"))
+    award("champion", await champion(conn, start, end, min_games), "score", lambda w: t(
+        "{score}/100 — {average} avg, {crowns} crowns, {solo} uncontended, "
+        "best solve +{solve}, {games} games", score=w["score"], average=f"{w['avg']:.2f}",
+        crowns=w["crowns"], solo=w["uncons"], solve=f"{w['solve']:.2f}", games=w["games"]))
 
     aces = await ace_solves(conn, start, end)
     if aces:
@@ -573,25 +582,26 @@ async def compute_awards(conn, start, end, min_games):
             "detail": roll_call,
         }]
 
-    award("metronome", await metronome(conn, start, end, min_games), "metric", lambda w: (
-        f"most consistent scorer — results typically land within {w['metric']} of their "
-        f"{w['avg_att']} average, over {w['games_played']} games"))
+    award("metronome", await metronome(conn, start, end, min_games), "metric", lambda w: t(
+        "most consistent scorer — results typically land within {spread} of their "
+        "{average} average, over {games} games", spread=w["metric"],
+        average=w["avg_att"], games=w["games_played"]))
 
     improved = await most_improved(conn, start, end, min_games)
     award("improved", [w for w in improved if w["metric"] is not None and w["metric"] > 0],
-          "metric", lambda w: (f"{w['first_half']} → {w['second_half']}, "
-                               f"an improvement of {w['metric']}"))
+          "metric", lambda w: t("{before} → {after}, an improvement of {gap}", before=w["first_half"],
+                              after=w["second_half"], gap=w["metric"]))
 
-    award("world", await beat_the_world(conn, start, end, min_games), "metric", lambda w: (
-        f"{w['average']} average, when the world averaged {w['world']} on the same "
-        f"{w['games_played']} puzzles"))
+    award("world", await beat_the_world(conn, start, end, min_games), "metric", lambda w: t(
+        "{average} average, when the world averaged {world} on the same {n} puzzles",
+        average=w["average"], world=w["world"], n=w["games_played"]))
 
     award("streak", await longest_streak(conn, start, end), "metric",
-          lambda w: f"{w['metric']} days in a row")
+          lambda w: t("{n} days in a row", n=w["metric"]))
 
-    award("best_month", await best_month(conn, start, end), "metric", lambda w: (
-        f"{w['metric']} average in {datetime.date(w['yr'], w['mon'], 1):%B} "
-        f"over {w['games_played']} games"))
+    award("best_month", await best_month(conn, start, end), "metric", lambda w: t(
+        "{average} average in {month} over {games} games", average=w["metric"],
+        month=month_name(w["mon"]), games=w["games_played"]))
 
     awards.update(await puzzle_awards(conn, start, end))
     return awards
@@ -659,8 +669,8 @@ async def record_awards(conn, period_type, year, period, awards):
 
 def period_label(period_type, year, period):
     if period_type == "month":
-        return f"{datetime.date(year, period, 1):%B %Y}"
-    return f"Q{period} {year}" if period_type == "quarter" else str(year)
+        return month_and_year(year, period)
+    return t("Q{quarter} {year}", quarter=period, year=year) if period_type == "quarter" else str(year)
 
 
 # A trailing blank line on every field. Discord stacks non-inline fields with
@@ -677,7 +687,8 @@ MAX_FIELD = 500
 def name_all(who, joiner=", "):
     """`A, B, C`, or the first few `and 40 more`."""
     if len(who) > MAX_NAMED:
-        return ", ".join(who[:MAX_NAMED]) + f" and {len(who) - MAX_NAMED:,} more"
+        return t("{names} and {n} more", names=", ".join(who[:MAX_NAMED]),
+                 n=f"{len(who) - MAX_NAMED:,}")
     return ", ".join(who[:-1]) + joiner + who[-1] if len(who) > 1 else who[0]
 
 
@@ -694,7 +705,7 @@ def _credit(winners, text):
         lines.append(line)
         left -= len(who)
     if left:
-        lines.append(f"…and {left:,} more")
+        lines.append(t("…and {n} more", n=f"{left:,}"))
     return "\n".join(lines)
 
 
@@ -704,8 +715,8 @@ def award_embed(period_type, year, period, awards):
         return None
     label = period_label(period_type, year, period)
     embed = discord.Embed(
-        title=f"🏆 {label} Awards 🏆",
-        description=f"Congratulations to the winners of {label}!",
+        title=t("🏆 {period} Awards 🏆", period=label),
+        description=t("Congratulations to the winners of {period}!", period=label),
         color=0xF1C40F,
     )
 
@@ -714,21 +725,24 @@ def award_embed(period_type, year, period, awards):
         # lines, matching how the Hardest Wordle award reads.
         group, _, worldwide = a["detail"].partition("\n")
         where, _, versus = group.partition(" — ")
-        return (f"{where}\n{versus[:1].upper()}{versus[1:]} — **{a['metric']}** better."
+        return (f"{where}\n{versus[:1].upper()}{versus[1:]} — "
+                + t("**{gap}** better.", gap=a["metric"])
                 + (f"\n{worldwide}" if worldwide else ""))
 
     did = {
         "champion": lambda a: (f"**{round(float(a['metric']), 1)}/100**\n"
                                f"{a['detail'].split('—', 1)[1].strip()}"),
-        "average": lambda a: f"**{a['metric']}** over {a['games_played']} games",
-        "uncontended": lambda a: f"**{a['metric']}** solo first places",
+        "average": lambda a: t("**{average}** over {games} games",
+                               average=a["metric"], games=a["games_played"]),
+        "uncontended": lambda a: t("**{n}** solo first places", n=a["metric"]),
         "solve": solve,
-        "metronome": lambda a: (
-            f"the most consistent scorer in the group.\n"
-            f"Results typically land within **{a['metric']}** of their own "
-            f"average — very few disaster days ({a['games_played']} games)."),
-        "world": lambda a: f"**{a['metric']}** better than the world\n{a['detail']}",
-        "streak": lambda a: f"**{a['metric']}** days in a row",
+        "metronome": lambda a: t(
+            "the most consistent scorer in the group.\n"
+            "Results typically land within **{spread}** of their own average — very few "
+            "disaster days ({games} games).", spread=a["metric"], games=a["games_played"]),
+        "world": lambda a: t("**{gap}** better than the world", gap=a["metric"])
+        + f"\n{a['detail']}",
+        "streak": lambda a: t("**{n}** days in a row", n=a["metric"]),
     }
     for category, emoji, quarter_name, year_name, _compact in FIELDS:
         winners = awards.get(category)
@@ -736,20 +750,22 @@ def award_embed(period_type, year, period, awards):
             continue
         name = year_name if period_type == "year" else quarter_name
         if period_type == "month":
-            name = name.replace("Quarter", "Month")
+            name = MONTH_LABELS.get(category, name)
         if category == "aces":
             a = winners[0]
-            noun = "quarter" if period_type == "quarter" else "year"
-            tail = (f"the only one all {noun}. Take a bow. 🎉"
-                    if a["metric"] == 1
-                    else f"**{a['metric']}** times this {noun}. Take a bow. 🎉")
-            value = f"{name_all(a['detail'].split(', '))}\nSolved in a single guess — {tail}"
+            text = {
+                ("quarter", True): mark("Solved in a single guess — the only one all quarter. Take a bow. 🎉"),
+                ("quarter", False): mark("Solved in a single guess — **{n}** times this quarter. Take a bow. 🎉"),
+                ("year", True): mark("Solved in a single guess — the only one all year. Take a bow. 🎉"),
+                ("year", False): mark("Solved in a single guess — **{n}** times this year. Take a bow. 🎉"),
+            }[period_type, a["metric"] == 1]
+            value = f"{name_all(a['detail'].split(', '))}\n{t(text, n=a['metric'])}"
         elif category == "hardest":
             # No player: this award describes the day itself.
             value = winners[0]["detail"]
         else:
             value = _credit(winners, did.get(category, lambda a: a["detail"]))
-        embed.add_field(name=f"{emoji} {name}", value=value + SPACER, inline=False)
+        embed.add_field(name=f"{emoji} {t(name)}", value=value + SPACER, inline=False)
     # Stored categories FIELDS no longer lists (a retired award) still show,
     # rather than silently vanishing from the history.
     known = {f[0] for f in FIELDS}
@@ -762,12 +778,13 @@ def award_embed(period_type, year, period, awards):
 
 def champion_message(period_type, year, period, winners):
     """The line that congratulates a quarter's or a year's champion by name."""
-    who = name_all([f"<@{w['user_id']}>" for w in winners], " and ")
-    title = "Champions" if len(winners) > 1 else "Champion"
-    games = f" over {winners[0]['games_played']} games" if len(winners) == 1 else ""
-    return (f"🏆 Congratulations to {who}, **{title} of "
-            f"{period_label(period_type, year, period)}**, with a score of "
-            f"**{round(float(winners[0]['metric']), 1)}/100**{games}! 🎉")
+    who = name_all([f"<@{w['user_id']}>" for w in winners], t(" and "))
+    text = (mark("🏆 Congratulations to {who}, **Champion of {period}**, with a score of "
+                 "**{score}/100** over {games} games! 🎉") if len(winners) == 1
+            else mark("🏆 Congratulations to {who}, **Champions of {period}**, with a score of "
+                      "**{score}/100**! 🎉"))
+    return t(text, who=who, period=period_label(period_type, year, period),
+             score=round(float(winners[0]["metric"]), 1), games=winners[0]["games_played"])
 
 
 MENTION = re.compile(r"<@(\d+)>")

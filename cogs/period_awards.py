@@ -4,6 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.i18n import t
 from utils.awards import COMPACT_FIELDS, SPACER, award_embed, award_tally, period_label
 
 # Discord limits: 10 embeds and 6000 characters per message.
@@ -79,8 +80,8 @@ class PeriodAwardsCog(commands.Cog):
         await interaction.response.defer(thinking=True)
         await self._render(
             interaction, "quarter",
-            "📅 No quarterly awards recorded yet — the first lands at the "
-            "start of next quarter.",
+            t("📅 No quarterly awards recorded yet — the first lands at the "
+              "start of next quarter."),
         )
 
     @app_commands.command(
@@ -91,8 +92,8 @@ class PeriodAwardsCog(commands.Cog):
         await interaction.response.defer(thinking=True)
         await self._render(
             interaction, "year",
-            "📅 No yearly awards recorded yet — the first lands at the "
-            "start of next year.",
+            t("📅 No yearly awards recorded yet — the first lands at the "
+              "start of next year."),
         )
 
     @app_commands.command(
@@ -103,13 +104,13 @@ class PeriodAwardsCog(commands.Cog):
         await interaction.response.defer(thinking=True)
         rows = await self._all_rows()
         if not rows:
-            await interaction.followup.send("📅 No awards recorded yet.")
+            await interaction.followup.send(t("📅 No awards recorded yet."))
             return
         tally = award_tally(rows)
         names = {r["user_id"]: r["username"] for r in rows if r["user_id"]}
         embed = discord.Embed(
-            title="🏆 Award History 🏆",
-            description="Every quarterly and yearly award, with all its winners.",
+            title=t("🏆 Award History 🏆"),
+            description=t("Every quarterly and yearly award, with all its winners."),
             color=0xF1C40F,
         )
         for category, emoji, label in COMPACT_FIELDS:
@@ -132,7 +133,7 @@ class PeriodAwardsCog(commands.Cog):
                     for uid, periods in winners
                 ]
             if lines:
-                add_capped_field(embed, f"{emoji} {label}", lines)
+                add_capped_field(embed, f"{emoji} {t(label)}", lines)
         await interaction.followup.send(embed=embed)
 
     @app_commands.command(
@@ -144,7 +145,7 @@ class PeriodAwardsCog(commands.Cog):
         rows = await self._all_rows()
         tally = award_tally(rows)
         if not tally:
-            await interaction.followup.send("📅 No awards recorded yet.")
+            await interaction.followup.send(t("📅 No awards recorded yet."))
             return
         names = {r["user_id"]: r["username"] for r in rows if r["user_id"]}
         per_user = {}
@@ -158,14 +159,15 @@ class PeriodAwardsCog(commands.Cog):
             total = sum(n for _, n in wins)
             badges = " ".join(f"{e}×{n}" for e, n in wins)
             name = self._name(interaction.guild, uid, names.get(uid))
-            lines.append(f"**#{i} {name}** — {total} award{'s' if total != 1 else ''}"
-                         f"\n{badges}\n​")
+            lines.append(f"**#{i} {name}** — "
+                         + (t("1 award") if total == 1 else t("{n} awards", n=total))
+                         + f"\n{badges}\n​")
         embed = discord.Embed(
-            title="🏅 Award Winners 🏅",
+            title=t("🏅 Award Winners 🏅"),
             description="\n".join(lines)[:4096],
             color=0xF1C40F,
         )
-        embed.set_footer(text=" · ".join(f"{e} {l}" for c, e, l in COMPACT_FIELDS
+        embed.set_footer(text=" · ".join(f"{e} {t(l)}" for c, e, l in COMPACT_FIELDS
                                          if c != "hardest"))
         await interaction.followup.send(embed=embed)
 

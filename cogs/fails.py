@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from utils.admin_helpers import reject_bad_wordle, wordle_date_for_number
+from utils.i18n import mark, t
 from utils.leaderboard import generate_count_board_embed
 from utils.range_filters import (
     MONTH_CHOICES, ERA_CHOICES, QUARTER_CHOICES, SEASON_CHOICES, window_kwargs,
@@ -45,10 +46,10 @@ class FailsCog(commands.Cog):
         embed, empty = await generate_count_board_embed(
             self.bot,
             table="fails",
-            title="💀 Wordle Fails Leaderboard",
-            value_label="Fails 💀",
+            title=t("💀 Wordle Fails Leaderboard"),
+            value_label=(mark("{n} Fail 💀"), mark("{n} Fails 💀")),
             colour=0xff0000,
-            empty_message="💀 No fails for this range.",
+            empty_message=t("💀 No fails for this range."),
             window=window_kwargs(season=season, year=year, month=month, quarter=quarter),
             era=era.value if era else "current",
             min_games=min_games,

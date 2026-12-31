@@ -1,0 +1,2714 @@
+{
+ " and ": {
+  "ar": " و",
+  "es": " y ",
+  "pt": " e ",
+  "fr": " et ",
+  "de": " und ",
+  "tr": " ve "
+ },
+ "(Admin-Only) Add a Wordle score for a user": {
+  "ar": "(للمشرفين) أضف نتيجة Wordle لعضو",
+  "es": "(Solo admins) Añade un resultado de Wordle a alguien",
+  "pt": "(Só admins) Adiciona um resultado de Wordle a alguém",
+  "fr": "(Admins) Ajoute un résultat Wordle à quelqu'un",
+  "de": "(Nur Admins) Trägt für jemanden ein Wordle-Ergebnis ein",
+  "tr": "(Yalnızca yöneticiler) Birine Wordle sonucu ekler"
+ },
+ "(Admin-Only) Add a fail (X/6) for a user on a specific Wordle": {
+  "ar": "(للمشرفين) أضف إخفاقًا (X/6) لعضو في لغز محدد",
+  "es": "(Solo admins) Añade un fallo (X/6) a alguien en un Wordle concreto",
+  "pt": "(Só admins) Adiciona uma falha (X/6) a alguém em um Wordle específico",
+  "fr": "(Admins) Ajoute un échec (X/6) à quelqu'un pour un Wordle précis",
+  "de": "(Nur Admins) Trägt für ein bestimmtes Wordle einen Fehlschlag (X/6) ein",
+  "tr": "(Yalnızca yöneticiler) Birine belirli bir Wordle için X/6 ekler"
+ },
+ "(Admin-Only) Award a crown to a user for a specific Wordle": {
+  "ar": "(للمشرفين) امنح عضوًا تاجًا في لغز محدد",
+  "es": "(Solo admins) Da una corona a alguien en un Wordle concreto",
+  "pt": "(Só admins) Dá uma coroa a alguém em um Wordle específico",
+  "fr": "(Admins) Donne une couronne à quelqu'un pour un Wordle précis",
+  "de": "(Nur Admins) Gibt jemandem für ein bestimmtes Wordle eine Krone",
+  "tr": "(Yalnızca yöneticiler) Birine belirli bir Wordle için taç verir"
+ },
+ "(Admin-Only) Ban a user from leaderboard and stats": {
+  "ar": "(للمشرفين) استبعد عضوًا من الترتيب والإحصائيات",
+  "es": "(Solo admins) Excluye a alguien de la clasificación y las estadísticas",
+  "pt": "(Só admins) Exclui alguém do ranking e das estatísticas",
+  "fr": "(Admins) Exclut quelqu'un du classement et des statistiques",
+  "de": "(Nur Admins) Schließt jemanden von Rangliste und Statistik aus",
+  "tr": "(Yalnızca yöneticiler) Birini sıralamadan ve istatistiklerden çıkarır"
+ },
+ "(Admin-Only) Import Wordle scores from past messages in this channel": {
+  "ar": "(للمشرفين) استورد نتائج Wordle من الرسائل السابقة في هذه القناة",
+  "es": "(Solo admins) Importa los resultados de los mensajes antiguos de este canal",
+  "pt": "(Só admins) Importa os resultados das mensagens antigas deste canal",
+  "fr": "(Admins) Importe les résultats des anciens messages de ce salon",
+  "de": "(Nur Admins) Importiert Ergebnisse aus alten Nachrichten dieses Kanals",
+  "tr": "(Yalnızca yöneticiler) Bu kanaldaki eski mesajlardan sonuçları aktarır"
+ },
+ "(Admin-Only) Remove a Wordle score for a user": {
+  "ar": "(للمشرفين) احذف نتيجة Wordle لعضو",
+  "es": "(Solo admins) Quita un resultado de Wordle a alguien",
+  "pt": "(Só admins) Remove um resultado de Wordle de alguém",
+  "fr": "(Admins) Retire un résultat Wordle à quelqu'un",
+  "de": "(Nur Admins) Entfernt ein Wordle-Ergebnis von jemandem",
+  "tr": "(Yalnızca yöneticiler) Birinin Wordle sonucunu siler"
+ },
+ "(Admin-Only) Remove a fail (X/6) for a user on a specific Wordle": {
+  "ar": "(للمشرفين) احذف إخفاقًا (X/6) لعضو في لغز محدد",
+  "es": "(Solo admins) Quita un fallo (X/6) a alguien en un Wordle concreto",
+  "pt": "(Só admins) Remove uma falha (X/6) de alguém em um Wordle específico",
+  "fr": "(Admins) Retire un échec (X/6) à quelqu'un pour un Wordle précis",
+  "de": "(Nur Admins) Entfernt für ein bestimmtes Wordle einen Fehlschlag (X/6)",
+  "tr": "(Yalnızca yöneticiler) Birinin belirli bir Wordle'daki X/6 kaydını siler"
+ },
+ "(Admin-Only) Remove a user's crown for a specific Wordle": {
+  "ar": "(للمشرفين) اسحب تاج عضو في لغز محدد",
+  "es": "(Solo admins) Quita a alguien la corona de un Wordle concreto",
+  "pt": "(Só admins) Remove a coroa de alguém em um Wordle específico",
+  "fr": "(Admins) Retire à quelqu'un la couronne d'un Wordle précis",
+  "de": "(Nur Admins) Nimmt jemandem die Krone für ein bestimmtes Wordle",
+  "tr": "(Yalnızca yöneticiler) Birinin belirli bir Wordle'daki tacını geri alır"
+ },
+ "(Admin-Only) Reset the Wordle leaderboard": {
+  "ar": "(للمشرفين) صفّر ترتيب Wordle",
+  "es": "(Solo admins) Reinicia la clasificación de Wordle",
+  "pt": "(Só admins) Zera o ranking de Wordle",
+  "fr": "(Admins) Réinitialise le classement Wordle",
+  "de": "(Nur Admins) Setzt die Wordle-Rangliste zurück",
+  "tr": "(Yalnızca yöneticiler) Wordle sıralamasını sıfırlar"
+ },
+ "(Admin-Only) Restore one user's voided Wordle result": {
+  "ar": "(للمشرفين) أعد احتساب نتيجة ملغاة لعضو",
+  "es": "(Solo admins) Recupera el resultado anulado de alguien",
+  "pt": "(Só admins) Restaura o resultado anulado de alguém",
+  "fr": "(Admins) Rétablit le résultat annulé de quelqu'un",
+  "de": "(Nur Admins) Stellt ein annulliertes Ergebnis wieder her",
+  "tr": "(Yalnızca yöneticiler) Birinin geçersiz sayılan sonucunu geri getirir"
+ },
+ "(Admin-Only) Un-void a Wordle day — results count again": {
+  "ar": "(للمشرفين) تراجع عن إلغاء يوم Wordle — تُحتسب نتائجه من جديد",
+  "es": "(Solo admins) Deja de anular un día de Wordle — vuelve a contar",
+  "pt": "(Só admins) Desfaz a anulação de um dia de Wordle — volta a contar",
+  "fr": "(Admins) Rétablit un jour de Wordle — ses résultats comptent à nouveau",
+  "de": "(Nur Admins) Hebt die Annullierung eines Wordle-Tages auf — er zählt wieder",
+  "tr": "(Yalnızca yöneticiler) Bir Wordle gününü yeniden geçerli sayar"
+ },
+ "(Admin-Only) Unban a previously banned user": {
+  "ar": "(للمشرفين) أعد عضوًا مستبعدًا",
+  "es": "(Solo admins) Readmite a alguien excluido",
+  "pt": "(Só admins) Readmite alguém que foi excluído",
+  "fr": "(Admins) Réintègre quelqu'un qui était exclu",
+  "de": "(Nur Admins) Lässt eine ausgeschlossene Person wieder zu",
+  "tr": "(Yalnızca yöneticiler) Çıkarılan birini geri alır"
+ },
+ "(Admin-Only) View or change how Crownle works in this server": {
+  "ar": "(للمشرفين) اعرض إعدادات Crownle في هذا السيرفر أو غيّرها",
+  "es": "(Solo admins) Consulta o cambia los ajustes de Crownle en este servidor",
+  "pt": "(Só admins) Vê ou muda as configurações do Crownle neste servidor",
+  "fr": "(Admins) Affiche ou modifie les réglages de Crownle sur ce serveur",
+  "de": "(Nur Admins) Zeigt oder ändert die Crownle-Einstellungen dieses Servers",
+  "tr": "(Yalnızca yöneticiler) Crownle'ın bu sunucudaki ayarlarını gösterir veya değiştirir"
+ },
+ "(Admin-Only) Void a Wordle day — results won't count for anyone": {
+  "ar": "(للمشرفين) ألغِ يوم Wordle — لن تُحتسب نتائجه لأحد",
+  "es": "(Solo admins) Anula un día de Wordle — no contará para nadie",
+  "pt": "(Só admins) Anula um dia de Wordle — não vai contar para ninguém",
+  "fr": "(Admins) Annule un jour de Wordle — il ne comptera pour personne",
+  "de": "(Nur Admins) Annulliert einen Wordle-Tag — er zählt für niemanden",
+  "tr": "(Yalnızca yöneticiler) Bir Wordle gününü herkes için geçersiz sayar"
+ },
+ "(Admin-Only) Void one user's result on a specific Wordle (e.g. cheating)": {
+  "ar": "(للمشرفين) ألغِ نتيجة عضو في لغز محدد (مثلًا بسبب الغش)",
+  "es": "(Solo admins) Anula el resultado de alguien en un Wordle concreto (p. ej., trampas)",
+  "pt": "(Só admins) Anula o resultado de alguém em um Wordle específico (ex.: trapaça)",
+  "fr": "(Admins) Annule le résultat de quelqu'un pour un Wordle précis (ex. : triche)",
+  "de": "(Nur Admins) Annulliert das Ergebnis einer Person (z. B. wegen Schummeln)",
+  "tr": "(Yalnızca yöneticiler) Birinin sonucunu geçersiz sayar (ör. hile)"
+ },
+ "**{average}** over {games} games": {
+  "ar": "**{average}** في عدد مباريات: {games}",
+  "es": "**{average}** en {games} partidas",
+  "pt": "**{average}** em {games} partidas",
+  "fr": "**{average}** sur {games} parties",
+  "de": "**{average}** in {games} Spielen",
+  "tr": "{games} oyunda **{average}**"
+ },
+ "**{gap}** behind the world": {
+  "ar": "**{gap}** خلف العالم",
+  "es": "**{gap}** peor que el mundo",
+  "pt": "**{gap}** pior que o mundo",
+  "fr": "**{gap}** de moins bien que le monde",
+  "de": "**{gap}** schlechter als die Welt",
+  "tr": "Dünyanın **{gap}** gerisinde"
+ },
+ "**{gap}** better than the world": {
+  "ar": "**{gap}** أفضل من العالم",
+  "es": "**{gap}** mejor que el mundo",
+  "pt": "**{gap}** melhor que o mundo",
+  "fr": "**{gap}** de mieux que le monde",
+  "de": "**{gap}** besser als die Welt",
+  "tr": "Dünyadan **{gap}** daha iyi"
+ },
+ "**{gap}** better.": {
+  "ar": "أفضل بفارق **{gap}**.",
+  "es": "**{gap}** mejor.",
+  "pt": "**{gap}** melhor.",
+  "fr": "**{gap}** de mieux.",
+  "de": "**{gap}** besser.",
+  "tr": "**{gap}** daha iyi."
+ },
+ "**{name}** leads **{wins}–{losses}**": {
+  "ar": "المتقدّم: **{name}** بنتيجة **{wins}–{losses}**",
+  "es": "**{name}** gana **{wins}–{losses}**",
+  "pt": "**{name}** está na frente por **{wins}–{losses}**",
+  "fr": "**{name}** mène **{wins}–{losses}**",
+  "de": "**{name}** führt **{wins}–{losses}**",
+  "tr": "**{name}** önde: **{wins}–{losses}**"
+ },
+ "**{n}** days in a row": {
+  "ar": "عدد الأيام المتتالية: **{n}**",
+  "es": "**{n}** días seguidos",
+  "pt": "**{n}** dias seguidos",
+  "fr": "**{n}** jours d'affilée",
+  "de": "**{n}** Tage in Folge",
+  "tr": "Üst üste **{n}** gün"
+ },
+ "**{n}** solo first places": {
+  "ar": "مرات الفوز المنفرد: **{n}**",
+  "es": "**{n}** primeros puestos en solitario",
+  "pt": "**{n}** primeiros lugares sem empate",
+  "fr": "**{n}** premières places en solo",
+  "de": "**{n}** alleinige erste Plätze",
+  "tr": "**{n}** kez tek başına birinci"
+ },
+ "*season: `current` (this quarter, default) or `all` (full era)*\n*era: `current` (default), `legacy` (before this server's current era, if it has one) or `combined` (both together)*": {
+  "ar": "*season: ‏`current` (هذا الربع، افتراضي) أو `all` (الحقبة كاملة)*\n*era: ‏`current` (افتراضي) أو `legacy` (ما قبل الحقبة الحالية لهذا السيرفر إن وُجد) أو `combined` (الاثنتان معًا)*",
+  "es": "*season: `current` (este trimestre, por defecto) o `all` (toda la era)*\n*era: `current` (por defecto), `legacy` (antes de la era actual del servidor, si la hay) o `combined` (ambas)*",
+  "pt": "*season: `current` (este trimestre, padrão) ou `all` (a era inteira)*\n*era: `current` (padrão), `legacy` (antes da era atual do servidor, se houver) ou `combined` (as duas juntas)*",
+  "fr": "*season : `current` (ce trimestre, par défaut) ou `all` (toute l'ère)*\n*era : `current` (par défaut), `legacy` (avant l'ère actuelle du serveur, s'il y en a une) ou `combined` (les deux)*",
+  "de": "*season: `current` (dieses Quartal, Standard) oder `all` (gesamte Ära)*\n*era: `current` (Standard), `legacy` (vor der aktuellen Ära des Servers, falls vorhanden) oder `combined` (beide zusammen)*",
+  "tr": "*season: `current` (bu çeyrek, varsayılan) veya `all` (tüm dönem)*\n*era: `current` (varsayılan), `legacy` (varsa sunucunun şimdiki döneminden öncesi) veya `combined` (ikisi birlikte)*"
+ },
+ ", fewer than 1% in 1": {
+  "ar": "، وأقل من 1% من أول محاولة",
+  "es": ", menos del 1 % en 1",
+  "pt": ", menos de 1% em 1",
+  "fr": ", moins de 1 % en 1",
+  "de": ", weniger als 1 % in 1",
+  "tr": ", 1 tahminde %1'den az"
+ },
+ ", fewer than 1% in {n} or fewer": {
+  "ar": "، وأقل من 1% في {n} أو أقل",
+  "es": ", menos del 1 % en {n} o menos",
+  "pt": ", menos de 1% em {n} ou menos",
+  "fr": ", moins de 1 % en {n} ou moins",
+  "de": ", weniger als 1 % in {n} oder weniger",
+  "tr": ", {n} veya daha az tahminde %1'den az"
+ },
+ ", only {share}% in 1": {
+  "ar": "، و{share}% فقط من أول محاولة",
+  "es": ", solo el {share} % en 1",
+  "pt": ", só {share}% em 1",
+  "fr": ", seulement {share} % en 1",
+  "de": ", nur {share} % in 1",
+  "tr": ", 1 tahminde yalnızca %{share}"
+ },
+ ", only {share}% in {n} or fewer": {
+  "ar": "، و{share}% فقط في {n} أو أقل",
+  "es": ", solo el {share} % en {n} o menos",
+  "pt": ", só {share}% em {n} ou menos",
+  "fr": ", seulement {share} % en {n} ou moins",
+  "de": ", nur {share} % in {n} oder weniger",
+  "tr": ", {n} veya daha az tahminde yalnızca %{share}"
+ },
+ "1 award": {
+  "ar": "جائزة واحدة",
+  "es": "1 premio",
+  "pt": "1 prêmio",
+  "fr": "1 récompense",
+  "de": "1 Auszeichnung",
+  "tr": "1 ödül"
+ },
+ "1 game": {
+  "ar": "مباراة واحدة",
+  "es": "1 partida",
+  "pt": "1 partida",
+  "fr": "1 partie",
+  "de": "1 Spiel",
+  "tr": "1 oyun"
+ },
+ "1 player": {
+  "ar": "لاعب واحد",
+  "es": "1 jugador",
+  "pt": "1 jogador",
+  "fr": "1 joueur",
+  "de": "1 Spieler",
+  "tr": "1 oyuncu"
+ },
+ "1/6 Solves": {
+  "ar": "حلول 1/6",
+  "es": "Aciertos 1/6",
+  "pt": "Acertos 1/6",
+  "fr": "Réussites en 1/6",
+  "de": "1/6-Lösungen",
+  "tr": "1/6 Çözümler"
+ },
+ "Admins only": {
+  "ar": "المشرفون فقط",
+  "es": "Solo admins",
+  "pt": "Só admins",
+  "fr": "Admins uniquement",
+  "de": "Nur Admins",
+  "tr": "Yalnızca yöneticiler"
+ },
+ "All Time": {
+  "ar": "كل الأوقات",
+  "es": "Histórico",
+  "pt": "Geral",
+  "fr": "Depuis toujours",
+  "de": "Gesamt",
+  "tr": "Tüm Zamanlar"
+ },
+ "All square at **{wins}–{losses}**": {
+  "ar": "تعادل تام **{wins}–{losses}**",
+  "es": "Empate a **{wins}–{losses}**",
+  "pt": "Tudo igual: **{wins}–{losses}**",
+  "fr": "Égalité parfaite : **{wins}–{losses}**",
+  "de": "Gleichstand: **{wins}–{losses}**",
+  "tr": "Durum eşit: **{wins}–{losses}**"
+ },
+ "Also award the crown for this Wordle": {
+  "ar": "امنح أيضًا تاج هذا اللغز",
+  "es": "Dar también la corona de este Wordle",
+  "pt": "Dar também a coroa deste Wordle",
+  "fr": "Donner aussi la couronne de ce Wordle",
+  "de": "Auch die Krone für dieses Wordle vergeben",
+  "tr": "Bu Wordle'ın tacını da ver"
+ },
+ "Also stop recording your future results here": {
+  "ar": "أوقف أيضًا تسجيل نتائجك القادمة هنا",
+  "es": "Dejar también de registrar tus próximos resultados aquí",
+  "pt": "Parar também de registrar seus próximos resultados aqui",
+  "fr": "Ne plus enregistrer non plus tes prochains résultats ici",
+  "de": "Auch künftige Ergebnisse hier nicht mehr speichern",
+  "tr": "Bundan sonraki sonuçlarını da burada kaydetme"
+ },
+ "Anyone can paste their own": {
+  "ar": "يمكن لأي عضو لصق نتيجته",
+  "es": "Cada uno puede pegar el suyo",
+  "pt": "Cada um pode colar o seu",
+  "fr": "Chacun peut coller le sien",
+  "de": "Alle können ihr eigenes einfügen",
+  "tr": "Herkes kendi sonucunu yapıştırabilir"
+ },
+ "April": {
+  "ar": "أبريل",
+  "es": "abril",
+  "pt": "abril",
+  "fr": "avril",
+  "de": "April",
+  "tr": "Nisan"
+ },
+ "Attempts (1-6 or X for fail)": {
+  "ar": "عدد المحاولات (1-6 أو X للإخفاق)",
+  "es": "Intentos (1-6, o X si falló)",
+  "pt": "Tentativas (1-6, ou X se falhou)",
+  "fr": "Essais (1-6, ou X pour un échec)",
+  "de": "Versuche (1-6 oder X für nicht gelöst)",
+  "tr": "Tahmin sayısı (1-6, bilemediyse X)"
+ },
+ "August": {
+  "ar": "أغسطس",
+  "es": "agosto",
+  "pt": "agosto",
+  "fr": "août",
+  "de": "August",
+  "tr": "Ağustos"
+ },
+ "Automatic posts": {
+  "ar": "المنشورات التلقائية",
+  "es": "Publicaciones automáticas",
+  "pt": "Publicações automáticas",
+  "fr": "Publications automatiques",
+  "de": "Automatische Beiträge",
+  "tr": "Otomatik gönderiler"
+ },
+ "Average on the same puzzles ({n})": {
+  "ar": "المتوسط في الألغاز المشتركة ({n})",
+  "es": "Media en los mismos puzles ({n})",
+  "pt": "Média nos mesmos desafios ({n})",
+  "fr": "Moyenne sur les mêmes grilles ({n})",
+  "de": "Schnitt bei denselben Rätseln ({n})",
+  "tr": "Aynı bulmacalardaki ortalama ({n})"
+ },
+ "Avg Score": {
+  "ar": "متوسط النتيجة",
+  "es": "Media",
+  "pt": "Média",
+  "fr": "Moyenne",
+  "de": "Schnitt",
+  "tr": "Ortalama"
+ },
+ "Avg: {avg} | Best: {best} {brain}\nGames: {games} | Fails: {fails} {skull}": {
+  "ar": "المتوسط: {avg} | الأفضل: {best} {brain}\nالمباريات: {games} | الإخفاقات: {fails} {skull}",
+  "es": "Media: {avg} | Mejor: {best} {brain}\nPartidas: {games} | Fallos: {fails} {skull}",
+  "pt": "Média: {avg} | Melhor: {best} {brain}\nPartidas: {games} | Falhas: {fails} {skull}",
+  "fr": "Moyenne : {avg} | Record : {best} {brain}\nParties : {games} | Échecs : {fails} {skull}",
+  "de": "Schnitt: {avg} | Bestes: {best} {brain}\nSpiele: {games} | Nicht gelöst: {fails} {skull}",
+  "tr": "Ortalama: {avg} | En iyi: {best} {brain}\nOyun: {games} | Bilemedi: {fails} {skull}"
+ },
+ "Avg: {avg} | Games: {games}": {
+  "ar": "المتوسط: {avg} | المباريات: {games}",
+  "es": "Media: {avg} | Partidas: {games}",
+  "pt": "Média: {avg} | Partidas: {games}",
+  "fr": "Moyenne : {avg} | Parties : {games}",
+  "de": "Schnitt: {avg} | Spiele: {games}",
+  "tr": "Ortalama: {avg} | Oyun: {games}"
+ },
+ "Balanced: one leaderboard a day, plus personal bests and awards": {
+  "ar": "متوازن: ترتيب واحد يوميًا، مع الأرقام الشخصية والجوائز",
+  "es": "Equilibrado: una clasificación al día, más récords personales y premios",
+  "pt": "Equilibrado: um ranking por dia, mais recordes pessoais e prêmios",
+  "fr": "Équilibré : un classement par jour, plus les records et les récompenses",
+  "de": "Ausgewogen: täglich eine Rangliste, dazu Bestleistungen und Auszeichnungen",
+  "tr": "Dengeli: günde bir sıralama, ayrıca kişisel rekorlar ve ödüller"
+ },
+ "Beat the World": {
+  "ar": "هزيمة العالم",
+  "es": "Mejor que el mundo",
+  "pt": "Melhor que o mundo",
+  "fr": "Plus fort que le monde",
+  "de": "Besser als die Welt",
+  "tr": "Dünyayı Yenen"
+ },
+ "Beat the world's average 5 games in a row": {
+  "ar": "تفوّق على متوسط العالم 5 مرات متتالية",
+  "es": "Supera la media mundial 5 partidas seguidas",
+  "pt": "Supere a média mundial 5 partidas seguidas",
+  "fr": "Bats la moyenne mondiale 5 parties d'affilée",
+  "de": "Schlage 5 Spiele in Folge den Weltschnitt",
+  "tr": "Üst üste 5 oyunda dünya ortalamasını geç"
+ },
+ "Best Average": {
+  "ar": "أفضل متوسط",
+  "es": "Mejor media",
+  "pt": "Melhor média",
+  "fr": "Meilleure moyenne",
+  "de": "Bester Schnitt",
+  "tr": "En İyi Ortalama"
+ },
+ "Best Month": {
+  "ar": "أفضل شهر",
+  "es": "Mejor mes",
+  "pt": "Melhor mês",
+  "fr": "Meilleur mois",
+  "de": "Bester Monat",
+  "tr": "En İyi Ay"
+ },
+ "Best Month of the Quarter": {
+  "ar": "أفضل شهر في الربع",
+  "es": "Mejor mes del trimestre",
+  "pt": "Melhor mês do trimestre",
+  "fr": "Meilleur mois du trimestre",
+  "de": "Bester Monat des Quartals",
+  "tr": "Çeyreğin En İyi Ayı"
+ },
+ "Best Month of the Year": {
+  "ar": "أفضل شهر في السنة",
+  "es": "Mejor mes del año",
+  "pt": "Melhor mês do ano",
+  "fr": "Meilleur mois de l'année",
+  "de": "Bester Monat des Jahres",
+  "tr": "Yılın En İyi Ayı"
+ },
+ "Best Score": {
+  "ar": "أفضل نتيجة",
+  "es": "Mejor resultado",
+  "pt": "Melhor resultado",
+  "fr": "Meilleur score",
+  "de": "Bestes Ergebnis",
+  "tr": "En iyi sonuç"
+ },
+ "Best Solve": {
+  "ar": "أفضل حل",
+  "es": "Mejor acierto",
+  "pt": "Melhor acerto",
+  "fr": "Plus belle réussite",
+  "de": "Beste Lösung",
+  "tr": "En İyi Çözüm"
+ },
+ "Biggest win": {
+  "ar": "أكبر فوز",
+  "es": "Mayor victoria",
+  "pt": "Maior vitória",
+  "fr": "Plus large victoire",
+  "de": "Höchster Sieg",
+  "tr": "En farklı galibiyet"
+ },
+ "Bounce Back": {
+  "ar": "عودة قوية",
+  "es": "De vuelta",
+  "pt": "Volta por cima",
+  "fr": "Le rebond",
+  "de": "Comeback",
+  "tr": "Geri Dönüş"
+ },
+ "Broken Record": {
+  "ar": "أسطوانة مشروخة",
+  "es": "Disco rayado",
+  "pt": "Disco arranhado",
+  "fr": "Disque rayé",
+  "de": "Kaputte Schallplatte",
+  "tr": "Bozuk Plak"
+ },
+ "Cancel": {
+  "ar": "إلغاء",
+  "es": "Cancelar",
+  "pt": "Cancelar",
+  "fr": "Annuler",
+  "de": "Abbrechen",
+  "tr": "Vazgeç"
+ },
+ "Centurion": {
+  "ar": "المئوي",
+  "es": "Centurión",
+  "pt": "Centurião",
+  "fr": "Centurion",
+  "de": "Zenturio",
+  "tr": "Yüzbaşı"
+ },
+ "Champion": {
+  "ar": "البطل",
+  "es": "Campeón",
+  "pt": "Campeão",
+  "fr": "Champion",
+  "de": "Champion",
+  "tr": "Şampiyon"
+ },
+ "Change any of these by running /setup with options.": {
+  "ar": "لتغيير أي منها، استخدم /setup مع الخيارات.",
+  "es": "Cambia cualquiera de estos ajustes usando /setup con opciones.",
+  "pt": "Mude qualquer um deles usando /setup com opções.",
+  "fr": "Pour changer un réglage, utilise /setup avec des options.",
+  "de": "Zum Ändern /setup mit Optionen verwenden.",
+  "tr": "Bunları değiştirmek için /setup komutunu seçeneklerle kullan."
+ },
+ "Combined Eras": {
+  "ar": "الحقبتان معًا",
+  "es": "Todas las eras",
+  "pt": "Todas as eras",
+  "fr": "Toutes les ères",
+  "de": "Alle Ären",
+  "tr": "Tüm Dönemler"
+ },
+ "Congratulations to the winners of {period}!": {
+  "ar": "مبروك للفائزين في {period}!",
+  "es": "¡Enhorabuena a los ganadores de {period}!",
+  "pt": "Parabéns aos vencedores de {period}!",
+  "fr": "Bravo aux gagnants : {period} !",
+  "de": "Glückwunsch an die Gewinner: {period}!",
+  "tr": "{period} kazananlarını tebrik ederiz!"
+ },
+ "Current Streak 🔥": {
+  "ar": "السلسلة الحالية 🔥",
+  "es": "Racha actual 🔥",
+  "pt": "Sequência atual 🔥",
+  "fr": "Série en cours 🔥",
+  "de": "Aktuelle Serie 🔥",
+  "tr": "Şu anki seri 🔥"
+ },
+ "Dead level with the world.": {
+  "ar": "تعادل تام مع العالم.",
+  "es": "Empate exacto con el mundo.",
+  "pt": "Empate exato com o mundo.",
+  "fr": "Égalité parfaite avec le monde.",
+  "de": "Exakt gleichauf mit der Welt.",
+  "tr": "Dünyayla tam olarak eşit."
+ },
+ "December": {
+  "ar": "ديسمبر",
+  "es": "diciembre",
+  "pt": "dezembro",
+  "fr": "décembre",
+  "de": "Dezember",
+  "tr": "Aralık"
+ },
+ "Delete my data": {
+  "ar": "احذف بياناتي",
+  "es": "Borrar mis datos",
+  "pt": "Apagar meus dados",
+  "fr": "Supprimer mes données",
+  "de": "Meine Daten löschen",
+  "tr": "Verilerimi sil"
+ },
+ "Draws: {n}": {
+  "ar": "التعادلات: {n}",
+  "es": "Empates: {n}",
+  "pt": "Empates: {n}",
+  "fr": "Égalités : {n}",
+  "de": "Unentschieden: {n}",
+  "tr": "Beraberlik: {n}"
+ },
+ "Every Single Day": {
+  "ar": "كل يوم بلا استثناء",
+  "es": "Todos los días",
+  "pt": "Todo santo dia",
+  "fr": "Tous les jours",
+  "de": "Jeden einzelnen Tag",
+  "tr": "Her Allahın Günü"
+ },
+ "Every award with all its past winners and how many times they won it": {
+  "ar": "كل جائزة مع جميع الفائزين بها وعدد مرات فوزهم",
+  "es": "Cada premio con todos sus ganadores y cuántas veces lo ganaron",
+  "pt": "Cada prêmio com todos os vencedores e quantas vezes venceram",
+  "fr": "Chaque récompense, ses gagnants et leur nombre de victoires",
+  "de": "Jede Auszeichnung mit allen bisherigen Gewinnern und wie oft",
+  "tr": "Her ödül, tüm kazananları ve kaç kez kazandıkları"
+ },
+ "Every player ranked by how many quarterly and yearly awards they have won": {
+  "ar": "ترتيب اللاعبين حسب عدد الجوائز الفصلية والسنوية",
+  "es": "Jugadores ordenados por premios trimestrales y anuales ganados",
+  "pt": "Jogadores ordenados por prêmios trimestrais e anuais",
+  "fr": "Les joueurs classés par récompenses trimestrielles et annuelles",
+  "de": "Alle Spieler nach Zahl ihrer Quartals- und Jahresauszeichnungen",
+  "tr": "Oyuncuların çeyrek ve yıl ödülü sayısına göre sıralaması"
+ },
+ "Every quarterly and yearly award, with all its winners.": {
+  "ar": "كل الجوائز الفصلية والسنوية مع جميع الفائزين.",
+  "es": "Todos los premios trimestrales y anuales, con sus ganadores.",
+  "pt": "Todos os prêmios trimestrais e anuais, com seus vencedores.",
+  "fr": "Toutes les récompenses trimestrielles et annuelles, avec leurs gagnants.",
+  "de": "Alle Quartals- und Jahresauszeichnungen mit ihren Gewinnern.",
+  "tr": "Tüm çeyrek ve yıl ödülleri, kazananlarıyla birlikte."
+ },
+ "Everyone": {
+  "ar": "للجميع",
+  "es": "Para todos",
+  "pt": "Para todos",
+  "fr": "Pour tout le monde",
+  "de": "Für alle",
+  "tr": "Herkes"
+ },
+ "Fails (X/6)": {
+  "ar": "الإخفاقات (X/6)",
+  "es": "Fallos (X/6)",
+  "pt": "Falhas (X/6)",
+  "fr": "Échecs (X/6)",
+  "de": "Nicht gelöst (X/6)",
+  "tr": "Bilemediği (X/6)"
+ },
+ "February": {
+  "ar": "فبراير",
+  "es": "febrero",
+  "pt": "fevereiro",
+  "fr": "février",
+  "de": "Februar",
+  "tr": "Şubat"
+ },
+ "Filter to a specific user (optional)": {
+  "ar": "عضو محدد فقط (اختياري)",
+  "es": "Solo una persona concreta (opcional)",
+  "pt": "Só uma pessoa específica (opcional)",
+  "fr": "Seulement une personne (facultatif)",
+  "de": "Nur eine bestimmte Person (optional)",
+  "tr": "Yalnızca belirli bir kişi (isteğe bağlı)"
+ },
+ "Finished late and missed the daily summary? Share or paste your result and it still counts.": {
+  "ar": "أنهيت متأخرًا وفاتك الملخص اليومي؟ شارك نتيجتك أو الصقها وستُحتسب.",
+  "es": "¿Terminaste tarde y no saliste en el resumen diario? Comparte o pega tu resultado y contará igual.",
+  "pt": "Terminou tarde e ficou fora do resumo diário? Compartilhe ou cole seu resultado e ele ainda conta.",
+  "fr": "Tu as fini trop tard pour le résumé du jour ? Partage ou colle ton résultat, il comptera quand même.",
+  "de": "Zu spät fertig für die Tagesübersicht? Teile dein Ergebnis oder füge es ein, es zählt trotzdem.",
+  "tr": "Geç bitirip günlük özeti kaçırdın mı? Sonucunu paylaş ya da yapıştır, yine de sayılır."
+ },
+ "Finished late and missed the daily summary? Share your result from the Wordle app and it still counts.": {
+  "ar": "أنهيت متأخرًا وفاتك الملخص اليومي؟ شارك نتيجتك من تطبيق Wordle وستُحتسب.",
+  "es": "¿Terminaste tarde y no saliste en el resumen diario? Comparte tu resultado desde la app de Wordle y contará igual.",
+  "pt": "Terminou tarde e ficou fora do resumo diário? Compartilhe seu resultado pelo app do Wordle e ele ainda conta.",
+  "fr": "Tu as fini trop tard pour le résumé du jour ? Partage ton résultat depuis l'app Wordle, il comptera quand même.",
+  "de": "Zu spät fertig für die Tagesübersicht? Teile dein Ergebnis aus der Wordle-App, es zählt trotzdem.",
+  "tr": "Geç bitirip günlük özeti kaçırdın mı? Sonucunu Wordle uygulamasından paylaş, yine de sayılır."
+ },
+ "First Crown": {
+  "ar": "التاج الأول",
+  "es": "Primera corona",
+  "pt": "Primeira coroa",
+  "fr": "Première couronne",
+  "de": "Erste Krone",
+  "tr": "İlk Taç"
+ },
+ "For admins": {
+  "ar": "للمشرفين",
+  "es": "Para admins",
+  "pt": "Para admins",
+  "fr": "Pour les admins",
+  "de": "Für Admins",
+  "tr": "Yöneticiler için"
+ },
+ "Full Circle": {
+  "ar": "دورة كاملة",
+  "es": "Vuelta completa",
+  "pt": "Volta completa",
+  "fr": "La boucle est bouclée",
+  "de": "Einmal rundherum",
+  "tr": "Tam Tur"
+ },
+ "Games Played": {
+  "ar": "المباريات",
+  "es": "Partidas jugadas",
+  "pt": "Partidas jogadas",
+  "fr": "Parties jouées",
+  "de": "Gespielte Spiele",
+  "tr": "Oynanan oyun"
+ },
+ "Get the same score 5 games in a row": {
+  "ar": "احصل على النتيجة نفسها 5 مرات متتالية",
+  "es": "Saca el mismo resultado 5 partidas seguidas",
+  "pt": "Tire o mesmo resultado 5 partidas seguidas",
+  "fr": "Fais le même score 5 parties d'affilée",
+  "de": "Erziele 5 Spiele in Folge dasselbe Ergebnis",
+  "tr": "Üst üste 5 oyunda aynı sonucu al"
+ },
+ "Giant Slayer": {
+  "ar": "قاهر العمالقة",
+  "es": "Matagigantes",
+  "pt": "Matador de gigantes",
+  "fr": "Tueur de géants",
+  "de": "Riesentöter",
+  "tr": "Dev Avcısı"
+ },
+ "Good luck 👍 · Not affiliated with The New York Times": {
+  "ar": "بالتوفيق 👍 · غير تابع لصحيفة The New York Times",
+  "es": "Suerte 👍 · Sin relación con The New York Times",
+  "pt": "Boa sorte 👍 · Sem vínculo com o The New York Times",
+  "fr": "Bonne chance 👍 · Sans lien avec The New York Times",
+  "de": "Viel Glück 👍 · Nicht mit The New York Times verbunden",
+  "tr": "Bol şans 👍 · The New York Times ile bağlantılı değildir"
+ },
+ "Hardest Wordle": {
+  "ar": "أصعب Wordle",
+  "es": "Wordle más difícil",
+  "pt": "Wordle mais difícil",
+  "fr": "Wordle le plus dur",
+  "de": "Schwerstes Wordle",
+  "tr": "En Zor Wordle"
+ },
+ "Hardest Wordle of the Month": {
+  "ar": "أصعب Wordle في الشهر",
+  "es": "Wordle más difícil del mes",
+  "pt": "Wordle mais difícil do mês",
+  "fr": "Wordle le plus dur du mois",
+  "de": "Schwerstes Wordle des Monats",
+  "tr": "Ayın En Zor Wordle'ı"
+ },
+ "Hardest Wordle of the Quarter": {
+  "ar": "أصعب Wordle في الربع",
+  "es": "Wordle más difícil del trimestre",
+  "pt": "Wordle mais difícil do trimestre",
+  "fr": "Wordle le plus dur du trimestre",
+  "de": "Schwerstes Wordle des Quartals",
+  "tr": "Çeyreğin En Zor Wordle'ı"
+ },
+ "Hardest Wordle of the Year": {
+  "ar": "أصعب Wordle في السنة",
+  "es": "Wordle más difícil del año",
+  "pt": "Wordle mais difícil do ano",
+  "fr": "Wordle le plus dur de l'année",
+  "de": "Schwerstes Wordle des Jahres",
+  "tr": "Yılın En Zor Wordle'ı"
+ },
+ "Hat-Trick": {
+  "ar": "هاتريك",
+  "es": "Triplete",
+  "pt": "Hat-trick",
+  "fr": "Coup du chapeau",
+  "de": "Hattrick",
+  "tr": "Hat-Trick"
+ },
+ "Hole in One": {
+  "ar": "من أول ضربة",
+  "es": "A la primera",
+  "pt": "De primeira",
+  "fr": "Du premier coup",
+  "de": "Volltreffer",
+  "tr": "Tek Atış"
+ },
+ "How much to post automatically": {
+  "ar": "مقدار ما يُنشر تلقائيًا",
+  "es": "Cuánto publicar automáticamente",
+  "pt": "Quanto publicar automaticamente",
+  "fr": "Quantité de publications automatiques",
+  "de": "Wie viel automatisch gepostet wird",
+  "tr": "Ne kadarının otomatik paylaşılacağı"
+ },
+ "How scores get in": {
+  "ar": "كيف تُسجَّل النتائج",
+  "es": "Cómo se registran los resultados",
+  "pt": "Como os resultados são registrados",
+  "fr": "Comment les scores sont enregistrés",
+  "de": "So kommen Ergebnisse herein",
+  "tr": "Sonuçlar nasıl kaydedilir"
+ },
+ "I keep score for your daily Wordle: leaderboards, streaks, crowns, and awards every quarter and year. There's nothing you need to set up.": {
+  "ar": "أتابع نتائج Wordle اليومية في سيرفركم: ترتيب وسلاسل وتيجان، وجوائز كل ربع وكل سنة. لا يلزم إعداد أي شيء.",
+  "es": "Llevo la cuenta de vuestro Wordle diario: clasificaciones, rachas, coronas y premios cada trimestre y cada año. No hay que configurar nada.",
+  "pt": "Eu cuido do placar do Wordle diário de vocês: rankings, sequências, coroas e prêmios a cada trimestre e ano. Não precisa configurar nada.",
+  "fr": "Je tiens les scores de votre Wordle quotidien : classements, séries, couronnes, et des récompenses chaque trimestre et chaque année. Rien à configurer.",
+  "de": "Ich führe Buch über euer tägliches Wordle: Ranglisten, Serien, Kronen und Auszeichnungen in jedem Quartal und Jahr. Ihr müsst nichts einrichten.",
+  "tr": "Günlük Wordle skorlarınızı ben tutarım: sıralamalar, seriler, taçlar ve her çeyrek ve yıl için ödüller. Hiçbir ayar yapmanız gerekmez."
+ },
+ "I keep score per server, so use me inside one.": {
+  "ar": "أحتفظ بالنتائج لكل سيرفر على حدة، فاستخدمني داخل سيرفر.",
+  "es": "Llevo las puntuaciones por servidor, así que úsame dentro de uno.",
+  "pt": "Eu guardo os placares por servidor, então me use dentro de um.",
+  "fr": "Je tiens les scores par serveur, utilise-moi donc dans un serveur.",
+  "de": "Ich führe die Punkte pro Server, benutze mich also auf einem Server.",
+  "tr": "Skorları sunucu bazında tutuyorum, beni bir sunucuda kullan."
+ },
+ "I won't record you here again unless you run `/track_me`.": {
+  "ar": "لن أسجل نتائجك هنا مجددًا إلا إذا استخدمت `/track_me`.",
+  "es": "No volveré a registrarte aquí a menos que uses `/track_me`.",
+  "pt": "Não vou mais registrar você aqui, a menos que use `/track_me`.",
+  "fr": "Je ne t'enregistrerai plus ici, sauf si tu utilises `/track_me`.",
+  "de": "Ich zeichne dich hier nicht mehr auf, außer du nutzt `/track_me`.",
+  "tr": "`/track_me` kullanmadığın sürece seni burada bir daha kaydetmem."
+ },
+ "If provided, also set the user's score for this Wordle": {
+  "ar": "عند تحديده، تُضبط أيضًا نتيجة العضو في هذا اللغز",
+  "es": "Si se indica, fija también su resultado en este Wordle",
+  "pt": "Se informado, define também o resultado da pessoa neste Wordle",
+  "fr": "Si indiqué, fixe aussi son score pour ce Wordle",
+  "de": "Falls angegeben, wird auch das Ergebnis für dieses Wordle gesetzt",
+  "tr": "Girilirse kişinin bu Wordle'daki sonucu da ayarlanır"
+ },
+ "If true, X/6 fails don't penalize avg (ranking uses successful games only)": {
+  "ar": "إن فُعّل، لا تؤثر إخفاقات X/6 في المتوسط (الترتيب بالألغاز المحلولة فقط)",
+  "es": "Si se activa, los fallos X/6 no afectan a la media (solo cuentan los aciertos)",
+  "pt": "Se ativado, falhas X/6 não afetam a média (só contam os acertos)",
+  "fr": "Si activé, les échecs X/6 ne pèsent pas sur la moyenne (réussites seules)",
+  "de": "Wenn aktiv, zählen X/6 nicht zum Schnitt (nur gelöste Spiele)",
+  "tr": "Açıksa X/6 ortalamayı etkilemez (yalnızca çözülen oyunlar sayılır)"
+ },
+ "If true, X/6 fails don't penalize avg score": {
+  "ar": "إن فُعّل، لا تؤثر إخفاقات X/6 في المتوسط",
+  "es": "Si se activa, los fallos X/6 no afectan a la media",
+  "pt": "Se ativado, falhas X/6 não afetam a média",
+  "fr": "Si activé, les échecs X/6 ne pèsent pas sur la moyenne",
+  "de": "Wenn aktiv, zählen X/6 nicht zum Schnitt",
+  "tr": "Açıksa X/6 ortalamayı etkilemez"
+ },
+ "January": {
+  "ar": "يناير",
+  "es": "enero",
+  "pt": "janeiro",
+  "fr": "janvier",
+  "de": "Januar",
+  "tr": "Ocak"
+ },
+ "July": {
+  "ar": "يوليو",
+  "es": "julio",
+  "pt": "julho",
+  "fr": "juillet",
+  "de": "Juli",
+  "tr": "Temmuz"
+ },
+ "June": {
+  "ar": "يونيو",
+  "es": "junio",
+  "pt": "junho",
+  "fr": "juin",
+  "de": "Juni",
+  "tr": "Haziran"
+ },
+ "Language": {
+  "ar": "اللغة",
+  "es": "Idioma",
+  "pt": "Idioma",
+  "fr": "Langue",
+  "de": "Sprache",
+  "tr": "Dil"
+ },
+ "Last Played": {
+  "ar": "آخر مباراة",
+  "es": "Última partida",
+  "pt": "Última partida",
+  "fr": "Dernière partie",
+  "de": "Zuletzt gespielt",
+  "tr": "Son oyun"
+ },
+ "Last {n}, newest at the end": {
+  "ar": "آخر {n}، والأحدث في النهاية",
+  "es": "Últimas {n}, la más reciente al final",
+  "pt": "Últimas {n}, a mais recente no fim",
+  "fr": "Les {n} dernières, la plus récente à la fin",
+  "de": "Letzte {n}, neueste am Ende",
+  "tr": "Son {n}, en yenisi sonda"
+ },
+ "Leaderboards, streaks, crowns and awards for your daily Wordle:": {
+  "ar": "ترتيب وسلاسل وتيجان وجوائز لـ Wordle اليومي:",
+  "es": "Clasificaciones, rachas, coronas y premios para vuestro Wordle diario:",
+  "pt": "Rankings, sequências, coroas e prêmios para o Wordle diário:",
+  "fr": "Classements, séries, couronnes et récompenses pour votre Wordle quotidien :",
+  "de": "Ranglisten, Serien, Kronen und Auszeichnungen für euer tägliches Wordle:",
+  "tr": "Günlük Wordle'ınız için sıralamalar, seriler, taçlar ve ödüller:"
+ },
+ "Left out {n} daily summaries that could belong to two different days. Set your timezone with `/setup`, then run `/import` again to add them.": {
+  "ar": "تُركت ملخصات يومية قد تعود إلى يومين مختلفين، وعددها: {n}. حدّد منطقتك الزمنية عبر `/setup` ثم أعد `/import` لإضافتها.",
+  "es": "Resúmenes diarios omitidos porque podrían ser de dos días distintos: {n}. Indica tu zona horaria con `/setup` y vuelve a usar `/import` para añadirlos.",
+  "pt": "Resumos diários deixados de fora por poderem ser de dois dias diferentes: {n}. Defina o fuso horário com `/setup` e use `/import` de novo para incluí-los.",
+  "fr": "Résumés laissés de côté car ils pourraient concerner deux jours différents : {n}. Indique ton fuseau horaire avec `/setup`, puis relance `/import` pour les ajouter.",
+  "de": "Ausgelassene Tagesübersichten, die zu zwei verschiedenen Tagen passen könnten: {n}. Stelle mit `/setup` deine Zeitzone ein und starte `/import` erneut, um sie hinzuzufügen.",
+  "tr": "İki farklı güne ait olabileceği için atlanan günlük özet: {n}. Eklemek için `/setup` ile saat dilimini ayarla, sonra `/import` komutunu yeniden çalıştır."
+ },
+ "Legacy": {
+  "ar": "الحقبة السابقة",
+  "es": "Era anterior",
+  "pt": "Era anterior",
+  "fr": "Ère précédente",
+  "de": "Frühere Ära",
+  "tr": "Önceki Dönem"
+ },
+ "Legend": {
+  "ar": "أسطورة",
+  "es": "Leyenda",
+  "pt": "Lenda",
+  "fr": "Légende",
+  "de": "Legende",
+  "tr": "Efsane"
+ },
+ "Let anyone paste their own Wordle result": {
+  "ar": "السماح لأي عضو بلصق نتيجته في Wordle",
+  "es": "Permitir que cada uno pegue su resultado de Wordle",
+  "pt": "Permitir que cada um cole seu resultado do Wordle",
+  "fr": "Autoriser chacun à coller son résultat Wordle",
+  "de": "Alle dürfen ihr eigenes Wordle-Ergebnis einfügen",
+  "tr": "Herkes kendi Wordle sonucunu yapıştırabilsin"
+ },
+ "Level with the world": {
+  "ar": "على قدم المساواة مع العالم",
+  "es": "Igual que el mundo",
+  "pt": "Igual ao mundo",
+  "fr": "À égalité avec le monde",
+  "de": "Gleichauf mit der Welt",
+  "tr": "Dünyayla eşit"
+ },
+ "List all users currently banned from the Wordle leaderboard": {
+  "ar": "اعرض الأعضاء المستبعدين من ترتيب Wordle",
+  "es": "Muestra a quienes están excluidos de la clasificación",
+  "pt": "Mostra quem está excluído do ranking de Wordle",
+  "fr": "Liste les personnes exclues du classement Wordle",
+  "de": "Zeigt alle von der Rangliste ausgeschlossenen Personen",
+  "tr": "Wordle sıralamasından çıkarılan herkesi listeler"
+ },
+ "List all voided Wordle days": {
+  "ar": "اعرض أيام Wordle الملغاة",
+  "es": "Muestra los días de Wordle anulados",
+  "pt": "Mostra os dias de Wordle anulados",
+  "fr": "Liste les jours de Wordle annulés",
+  "de": "Zeigt alle annullierten Wordle-Tage",
+  "tr": "Geçersiz sayılan Wordle günlerini listeler"
+ },
+ "List per-user voided Wordle results": {
+  "ar": "اعرض النتائج الملغاة لكل عضو",
+  "es": "Muestra los resultados anulados de cada persona",
+  "pt": "Mostra os resultados anulados de cada pessoa",
+  "fr": "Liste les résultats annulés par personne",
+  "de": "Zeigt annullierte Ergebnisse einzelner Personen",
+  "tr": "Kişi bazında geçersiz sayılan sonuçları listeler"
+ },
+ "Lively: the leaderboard after every share, plus personal bests and awards": {
+  "ar": "حيوي: الترتيب بعد كل مشاركة، مع الأرقام الشخصية والجوائز",
+  "es": "Animado: la clasificación tras cada resultado, más récords y premios",
+  "pt": "Animado: o ranking após cada resultado, mais recordes e prêmios",
+  "fr": "Animé : le classement après chaque partage, plus les records et récompenses",
+  "de": "Lebhaft: Rangliste nach jedem Teilen, dazu Bestleistungen und Auszeichnungen",
+  "tr": "Hareketli: her paylaşımdan sonra sıralama, ayrıca rekorlar ve ödüller"
+ },
+ "Lone Wolf": {
+  "ar": "الذئب المنفرد",
+  "es": "Lobo solitario",
+  "pt": "Lobo solitário",
+  "fr": "Loup solitaire",
+  "de": "Einsamer Wolf",
+  "tr": "Yalnız Kurt"
+ },
+ "Longest Streak": {
+  "ar": "أطول سلسلة",
+  "es": "Racha más larga",
+  "pt": "Maior sequência",
+  "fr": "Plus longue série",
+  "de": "Längste Serie",
+  "tr": "En Uzun Seri"
+ },
+ "March": {
+  "ar": "مارس",
+  "es": "marzo",
+  "pt": "março",
+  "fr": "mars",
+  "de": "März",
+  "tr": "Mart"
+ },
+ "May": {
+  "ar": "مايو",
+  "es": "mayo",
+  "pt": "maio",
+  "fr": "mai",
+  "de": "Mai",
+  "tr": "Mayıs"
+ },
+ "Most Improved": {
+  "ar": "الأكثر تحسنًا",
+  "es": "Mayor progreso",
+  "pt": "Maior evolução",
+  "fr": "Plus belle progression",
+  "de": "Größte Verbesserung",
+  "tr": "En Çok Gelişen"
+ },
+ "Most Uncontended": {
+  "ar": "الأكثر فوزًا منفردًا",
+  "es": "Más coronas en solitario",
+  "pt": "Mais coroas sem empate",
+  "fr": "Plus de couronnes en solo",
+  "de": "Meiste Solo-Kronen",
+  "tr": "En Çok Tek Başına Taç"
+ },
+ "Most Uncontended Crowns": {
+  "ar": "أكثر التيجان المنفردة",
+  "es": "Más coronas en solitario del grupo",
+  "pt": "Mais coroas sem empate do grupo",
+  "fr": "Plus grand nombre de couronnes en solo",
+  "de": "Meiste alleinige Kronen",
+  "tr": "En Çok Tek Başına Taç Kazanan"
+ },
+ "New results will still be recorded.": {
+  "ar": "ستستمر النتائج الجديدة في التسجيل.",
+  "es": "Los resultados nuevos se seguirán registrando.",
+  "pt": "Os novos resultados continuarão sendo registrados.",
+  "fr": "Les nouveaux résultats seront toujours enregistrés.",
+  "de": "Neue Ergebnisse werden weiterhin gespeichert.",
+  "tr": "Yeni sonuçlar kaydedilmeye devam edecek."
+ },
+ "No scores yet for this range.": {
+  "ar": "لا توجد نتائج لهذه الفترة بعد.",
+  "es": "Aún no hay resultados en este periodo.",
+  "pt": "Ainda não há resultados neste período.",
+  "fr": "Pas encore de résultats pour cette période.",
+  "de": "Für diesen Zeitraum gibt es noch keine Ergebnisse.",
+  "tr": "Bu dönem için henüz sonuç yok."
+ },
+ "Nobody here has a result for this one.": {
+  "ar": "لا أحد هنا لديه نتيجة لهذا اللغز.",
+  "es": "Nadie de aquí tiene resultado en este.",
+  "pt": "Ninguém aqui tem resultado neste.",
+  "fr": "Personne ici n'a de résultat pour celui-ci.",
+  "de": "Hier hat niemand ein Ergebnis dafür.",
+  "tr": "Burada bunun için sonucu olan kimse yok."
+ },
+ "Not affiliated with The New York Times.": {
+  "ar": "غير تابع لصحيفة The New York Times.",
+  "es": "Sin relación con The New York Times.",
+  "pt": "Sem vínculo com o The New York Times.",
+  "fr": "Sans lien avec The New York Times.",
+  "de": "Nicht mit The New York Times verbunden.",
+  "tr": "The New York Times ile bağlantılı değildir."
+ },
+ "Not set. I'll ask if a daily summary needs it": {
+  "ar": "غير محددة. سأسأل إذا احتاجها ملخص يومي",
+  "es": "Sin definir. Preguntaré si un resumen diario la necesita",
+  "pt": "Não definido. Vou perguntar se um resumo diário precisar",
+  "fr": "Non défini. Je demanderai si un résumé en a besoin",
+  "de": "Nicht festgelegt. Ich frage nach, wenn eine Tagesübersicht sie braucht",
+  "tr": "Ayarlanmadı. Günlük özet için gerekirse sorarım"
+ },
+ "Nothing was deleted.": {
+  "ar": "لم يُحذف شيء.",
+  "es": "No se ha borrado nada.",
+  "pt": "Nada foi apagado.",
+  "fr": "Rien n'a été supprimé.",
+  "de": "Es wurde nichts gelöscht.",
+  "tr": "Hiçbir şey silinmedi."
+ },
+ "November": {
+  "ar": "نوفمبر",
+  "es": "noviembre",
+  "pt": "novembro",
+  "fr": "novembre",
+  "de": "November",
+  "tr": "Kasım"
+ },
+ "October": {
+  "ar": "أكتوبر",
+  "es": "octubre",
+  "pt": "outubro",
+  "fr": "octobre",
+  "de": "Oktober",
+  "tr": "Ekim"
+ },
+ "On Fire": {
+  "ar": "مشتعل",
+  "es": "En llamas",
+  "pt": "Pegando fogo",
+  "fr": "En feu",
+  "de": "In Flammen",
+  "tr": "Alev Alev"
+ },
+ "One Wordle: its answer, how the world did and how your group did": {
+  "ar": "لغز واحد: إجابته ونتائج العالم ونتائج مجموعتك",
+  "es": "Un Wordle: su respuesta, los resultados del mundo y los de tu grupo",
+  "pt": "Um Wordle: a resposta, o resultado do mundo e o do seu grupo",
+  "fr": "Un Wordle : sa réponse, les résultats du monde et ceux du groupe",
+  "de": "Ein Wordle: die Lösung, die Welt und eure Gruppe im Vergleich",
+  "tr": "Bir Wordle: cevabı, dünyanın ve grubunun sonuçları"
+ },
+ "Only include users with at least this many games in the window": {
+  "ar": "فقط من لعب هذا العدد من المباريات على الأقل في الفترة",
+  "es": "Solo quienes tengan al menos estas partidas en el periodo",
+  "pt": "Só quem tem pelo menos este número de partidas no período",
+  "fr": "Seulement ceux qui ont au moins ce nombre de parties sur la période",
+  "de": "Nur wer im Zeitraum mindestens so viele Spiele hat",
+  "tr": "Yalnızca bu dönemde en az bu kadar oyunu olanlar"
+ },
+ "Only this user's games (defaults to everyone)": {
+  "ar": "مباريات هذا العضو فقط (الافتراضي: الجميع)",
+  "es": "Solo las partidas de esta persona (por defecto, todos)",
+  "pt": "Só as partidas desta pessoa (padrão: todos)",
+  "fr": "Seulement les parties de cette personne (par défaut : tous)",
+  "de": "Nur Spiele dieser Person (Standard: alle)",
+  "tr": "Yalnızca bu kişinin oyunları (varsayılan: herkes)"
+ },
+ "Optional user to check (defaults to yourself)": {
+  "ar": "عضو تريد الاطلاع عليه (الافتراضي: أنت)",
+  "es": "A quién consultar (por defecto, tú)",
+  "pt": "Quem consultar (padrão: você)",
+  "fr": "Qui consulter (par défaut : toi)",
+  "de": "Wen du ansehen willst (Standard: dich selbst)",
+  "tr": "Bakılacak kişi (varsayılan: sen)"
+ },
+ "Pasted results": {
+  "ar": "النتائج الملصقة",
+  "es": "Resultados pegados",
+  "pt": "Resultados colados",
+  "fr": "Résultats collés",
+  "de": "Eingefügte Ergebnisse",
+  "tr": "Yapıştırılan sonuçlar"
+ },
+ "Permanently delete your scores and awards in this server": {
+  "ar": "احذف نتائجك وجوائزك في هذا السيرفر نهائيًا",
+  "es": "Borra para siempre tus resultados y premios en este servidor",
+  "pt": "Apaga para sempre seus resultados e prêmios neste servidor",
+  "fr": "Supprime définitivement tes scores et récompenses sur ce serveur",
+  "de": "Löscht deine Ergebnisse und Auszeichnungen auf diesem Server endgültig",
+  "tr": "Bu sunucudaki sonuçlarını ve ödüllerini kalıcı olarak siler"
+ },
+ "Play 1,000 games": {
+  "ar": "العب 1000 مباراة",
+  "es": "Juega 1000 partidas",
+  "pt": "Jogue 1.000 partidas",
+  "fr": "Joue 1 000 parties",
+  "de": "Spiele 1.000 Spiele",
+  "tr": "1.000 oyun oyna"
+ },
+ "Play 10 games": {
+  "ar": "العب 10 مباريات",
+  "es": "Juega 10 partidas",
+  "pt": "Jogue 10 partidas",
+  "fr": "Joue 10 parties",
+  "de": "Spiele 10 Spiele",
+  "tr": "10 oyun oyna"
+ },
+ "Play 100 days in a row": {
+  "ar": "العب 100 يوم متتالٍ",
+  "es": "Juega 100 días seguidos",
+  "pt": "Jogue 100 dias seguidos",
+  "fr": "Joue 100 jours d'affilée",
+  "de": "Spiele 100 Tage in Folge",
+  "tr": "Üst üste 100 gün oyna"
+ },
+ "Play 100 games": {
+  "ar": "العب 100 مباراة",
+  "es": "Juega 100 partidas",
+  "pt": "Jogue 100 partidas",
+  "fr": "Joue 100 parties",
+  "de": "Spiele 100 Spiele",
+  "tr": "100 oyun oyna"
+ },
+ "Play 30 days in a row": {
+  "ar": "العب 30 يومًا متتاليًا",
+  "es": "Juega 30 días seguidos",
+  "pt": "Jogue 30 dias seguidos",
+  "fr": "Joue 30 jours d'affilée",
+  "de": "Spiele 30 Tage in Folge",
+  "tr": "Üst üste 30 gün oyna"
+ },
+ "Play 365 days in a row": {
+  "ar": "العب 365 يومًا متتاليًا",
+  "es": "Juega 365 días seguidos",
+  "pt": "Jogue 365 dias seguidos",
+  "fr": "Joue 365 jours d'affilée",
+  "de": "Spiele 365 Tage in Folge",
+  "tr": "Üst üste 365 gün oyna"
+ },
+ "Play 365 games": {
+  "ar": "العب 365 مباراة",
+  "es": "Juega 365 partidas",
+  "pt": "Jogue 365 partidas",
+  "fr": "Joue 365 parties",
+  "de": "Spiele 365 Spiele",
+  "tr": "365 oyun oyna"
+ },
+ "Play 7 days in a row": {
+  "ar": "العب 7 أيام متتالية",
+  "es": "Juega 7 días seguidos",
+  "pt": "Jogue 7 dias seguidos",
+  "fr": "Joue 7 jours d'affilée",
+  "de": "Spiele 7 Tage in Folge",
+  "tr": "Üst üste 7 gün oyna"
+ },
+ "Post channel": {
+  "ar": "قناة النشر",
+  "es": "Canal de publicación",
+  "pt": "Canal de publicação",
+  "fr": "Salon de publication",
+  "de": "Kanal für Beiträge",
+  "tr": "Gönderi kanalı"
+ },
+ "Quiet: only monthly, quarterly and yearly results": {
+  "ar": "هادئ: النتائج الشهرية والفصلية والسنوية فقط",
+  "es": "Discreto: solo resultados mensuales, trimestrales y anuales",
+  "pt": "Discreto: só resultados mensais, trimestrais e anuais",
+  "fr": "Discret : seulement les résultats mensuels, trimestriels et annuels",
+  "de": "Ruhig: nur Monats-, Quartals- und Jahresergebnisse",
+  "tr": "Sessiz: yalnızca aylık, çeyreklik ve yıllık sonuçlar"
+ },
+ "Q{quarter} {year}": {
+  "ar": "الربع {quarter} من {year}",
+  "es": "T{quarter} {year}",
+  "pt": "T{quarter} {year}",
+  "fr": "T{quarter} {year}",
+  "de": "Q{quarter} {year}",
+  "tr": "{year} Ç{quarter}"
+ },
+ "Regular": {
+  "ar": "من أهل الدار",
+  "es": "Habitual",
+  "pt": "Da casa",
+  "fr": "Un habitué",
+  "de": "Stammgast",
+  "tr": "Müdavim"
+ },
+ "Royalty": {
+  "ar": "من العائلة المالكة",
+  "es": "Realeza",
+  "pt": "Realeza",
+  "fr": "Sang royal",
+  "de": "Königlich",
+  "tr": "Hanedan"
+ },
+ "September": {
+  "ar": "سبتمبر",
+  "es": "septiembre",
+  "pt": "setembro",
+  "fr": "septembre",
+  "de": "September",
+  "tr": "Eylül"
+ },
+ "Show Wordle leaderboard": {
+  "ar": "اعرض ترتيب Wordle",
+  "es": "Muestra la clasificación de Wordle",
+  "pt": "Mostra o ranking de Wordle",
+  "fr": "Affiche le classement Wordle",
+  "de": "Zeigt die Wordle-Rangliste",
+  "tr": "Wordle sıralamasını gösterir"
+ },
+ "Show how many times each user placed #1 (👑)": {
+  "ar": "اعرض عدد مرات المركز الأول لكل عضو (👑)",
+  "es": "Muestra cuántas veces quedó primero cada uno (👑)",
+  "pt": "Mostra quantas vezes cada um ficou em 1º (👑)",
+  "fr": "Montre combien de fois chacun a fini premier (👑)",
+  "de": "Zeigt, wie oft jede Person Platz 1 war (👑)",
+  "tr": "Herkesin kaç kez birinci olduğunu gösterir (👑)"
+ },
+ "Show the 1st-place winner of each past month": {
+  "ar": "اعرض صاحب المركز الأول في كل شهر سابق",
+  "es": "Muestra al ganador de cada mes anterior",
+  "pt": "Mostra o vencedor de cada mês anterior",
+  "fr": "Montre le premier de chaque mois passé",
+  "de": "Zeigt den ersten Platz jedes vergangenen Monats",
+  "tr": "Geçmiş her ayın birincisini gösterir"
+ },
+ "Show the Wordle fails leaderboard (who's missed Wordle most)": {
+  "ar": "اعرض ترتيب الإخفاقات (الأكثر إخفاقًا في Wordle)",
+  "es": "Muestra quién ha fallado más Wordles",
+  "pt": "Mostra quem mais errou o Wordle",
+  "fr": "Montre qui a raté le plus de Wordle",
+  "de": "Zeigt, wer am häufigsten am Wordle gescheitert ist",
+  "tr": "Wordle'ı en çok bilemeyenleri gösterir"
+ },
+ "Show the Wordle solve distribution as a chart": {
+  "ar": "اعرض توزيع حلول Wordle في رسم بياني",
+  "es": "Muestra la distribución de resultados en un gráfico",
+  "pt": "Mostra a distribuição de resultados em um gráfico",
+  "fr": "Affiche la répartition des scores en graphique",
+  "de": "Zeigt die Verteilung der Ergebnisse als Diagramm",
+  "tr": "Sonuç dağılımını grafik olarak gösterir"
+ },
+ "Show the award winners of each past quarter": {
+  "ar": "اعرض الفائزين بجوائز كل ربع سابق",
+  "es": "Muestra los premiados de cada trimestre anterior",
+  "pt": "Mostra os premiados de cada trimestre anterior",
+  "fr": "Montre les gagnants de chaque trimestre passé",
+  "de": "Zeigt die Ausgezeichneten jedes vergangenen Quartals",
+  "tr": "Geçmiş her çeyreğin ödül kazananlarını gösterir"
+ },
+ "Show the award winners of each past year": {
+  "ar": "اعرض الفائزين بجوائز كل سنة سابقة",
+  "es": "Muestra los premiados de cada año anterior",
+  "pt": "Mostra os premiados de cada ano anterior",
+  "fr": "Montre les gagnants de chaque année passée",
+  "de": "Zeigt die Ausgezeichneten jedes vergangenen Jahres",
+  "tr": "Geçmiş her yılın ödül kazananlarını gösterir"
+ },
+ "Show the uncontended crowns leaderboard.": {
+  "ar": "اعرض ترتيب التيجان المنفردة.",
+  "es": "Muestra la clasificación de coronas en solitario.",
+  "pt": "Mostra o ranking de coroas sem empate.",
+  "fr": "Affiche le classement des couronnes en solo.",
+  "de": "Zeigt die Rangliste der alleinigen Kronen.",
+  "tr": "Tek başına kazanılan taçların sıralamasını gösterir."
+ },
+ "Show your current Wordle streak (current era only)": {
+  "ar": "اعرض سلسلتك الحالية في Wordle (الحقبة الحالية فقط)",
+  "es": "Muestra tu racha actual de Wordle (solo la era actual)",
+  "pt": "Mostra sua sequência atual no Wordle (só a era atual)",
+  "fr": "Affiche ta série Wordle en cours (ère actuelle)",
+  "de": "Zeigt deine aktuelle Wordle-Serie (nur aktuelle Ära)",
+  "tr": "Şu anki Wordle serini gösterir (yalnızca şimdiki dönem)"
+ },
+ "Skipped {n} pasted result(s) that didn't match the day they were posted.": {
+  "ar": "نتائج ملصقة لم تطابق يوم نشرها فتُركت: {n}.",
+  "es": "Resultados pegados omitidos por no coincidir con el día en que se publicaron: {n}.",
+  "pt": "Resultados colados ignorados por não baterem com o dia da publicação: {n}.",
+  "fr": "Résultats collés ignorés, car ils ne correspondent pas à leur jour de publication : {n}.",
+  "de": "Übersprungene eingefügte Ergebnisse, die nicht zum Tag ihrer Nachricht passten: {n}.",
+  "tr": "Paylaşıldığı güne uymadığı için atlanan yapıştırılmış sonuç: {n}."
+ },
+ "Solve 10 on the last guess": {
+  "ar": "حُل 10 ألغاز في المحاولة الأخيرة",
+  "es": "Resuelve 10 en el último intento",
+  "pt": "Resolva 10 na última tentativa",
+  "fr": "Trouves-en 10 au dernier essai",
+  "de": "Löse 10 im letzten Versuch",
+  "tr": "10 tanesini son tahminde çöz"
+ },
+ "Solve 50 in a row without a fail": {
+  "ar": "حُل 50 لغزًا متتاليًا دون إخفاق",
+  "es": "Resuelve 50 seguidos sin fallar",
+  "pt": "Resolva 50 seguidos sem falhar",
+  "fr": "Trouves-en 50 d'affilée sans échec",
+  "de": "Löse 50 in Folge ohne Fehlschlag",
+  "tr": "Hiç kaçırmadan üst üste 50 tane çöz"
+ },
+ "Solve Distribution": {
+  "ar": "توزيع الحلول",
+  "es": "Distribución de resultados",
+  "pt": "Distribuição de resultados",
+  "fr": "Répartition des scores",
+  "de": "Verteilung der Ergebnisse",
+  "tr": "Sonuç Dağılımı"
+ },
+ "Solve of the Month": {
+  "ar": "حل الشهر",
+  "es": "Acierto del mes",
+  "pt": "Acerto do mês",
+  "fr": "Réussite du mois",
+  "de": "Lösung des Monats",
+  "tr": "Ayın Çözümü"
+ },
+ "Solve of the Quarter": {
+  "ar": "حل الربع",
+  "es": "Acierto del trimestre",
+  "pt": "Acerto do trimestre",
+  "fr": "Réussite du trimestre",
+  "de": "Lösung des Quartals",
+  "tr": "Çeyreğin Çözümü"
+ },
+ "Solve of the Year": {
+  "ar": "حل السنة",
+  "es": "Acierto del año",
+  "pt": "Acerto do ano",
+  "fr": "Réussite de l'année",
+  "de": "Lösung des Jahres",
+  "tr": "Yılın Çözümü"
+ },
+ "Solve one in 1 guess": {
+  "ar": "حُل لغزًا من أول محاولة",
+  "es": "Resuelve uno en 1 intento",
+  "pt": "Resolva um em 1 tentativa",
+  "fr": "Trouves-en un en 1 essai",
+  "de": "Löse eins in 1 Versuch",
+  "tr": "Birini 1 tahminde çöz"
+ },
+ "Solve one in 2 guesses": {
+  "ar": "حُل لغزًا في محاولتين",
+  "es": "Resuelve uno en 2 intentos",
+  "pt": "Resolva um em 2 tentativas",
+  "fr": "Trouves-en un en 2 essais",
+  "de": "Löse eins in 2 Versuchen",
+  "tr": "Birini 2 tahminde çöz"
+ },
+ "Solve one in 3 or fewer right after a fail": {
+  "ar": "حُل لغزًا في 3 أو أقل بعد إخفاق مباشرة",
+  "es": "Resuelve uno en 3 o menos justo después de un fallo",
+  "pt": "Resolva um em 3 ou menos logo após uma falha",
+  "fr": "Trouves-en un en 3 ou moins juste après un échec",
+  "de": "Löse eins in 3 oder weniger direkt nach einem Fehlschlag",
+  "tr": "Bilemediğinin hemen ardından birini 3 veya daha azında çöz"
+ },
+ "Solve one in 3 or fewer when the world averages 5 or more": {
+  "ar": "حُل لغزًا في 3 أو أقل حين يكون متوسط العالم 5 أو أكثر",
+  "es": "Resuelve uno en 3 o menos cuando la media mundial es 5 o más",
+  "pt": "Resolva um em 3 ou menos quando a média mundial for 5 ou mais",
+  "fr": "Trouves-en un en 3 ou moins quand la moyenne mondiale est de 5 ou plus",
+  "de": "Löse eins in 3 oder weniger, wenn der Weltschnitt 5 oder mehr beträgt",
+  "tr": "Dünya ortalaması 5 veya üstündeyken birini 3 veya daha azında çöz"
+ },
+ "Solved in a single guess — **{n}** times this quarter. Take a bow. 🎉": {
+  "ar": "الحل من أول محاولة — عدد المرات هذا الربع: **{n}**. تستحقون التصفيق. 🎉",
+  "es": "Resuelto al primer intento — **{n}** veces este trimestre. Un aplauso. 🎉",
+  "pt": "Resolvido na primeira tentativa — **{n}** vezes neste trimestre. Palmas! 🎉",
+  "fr": "Trouvé du premier coup — **{n}** fois ce trimestre. Chapeau bas. 🎉",
+  "de": "Beim ersten Versuch gelöst — **{n}** Mal in diesem Quartal. Applaus! 🎉",
+  "tr": "Tek tahminde çözüldü — bu çeyrekte **{n}** kez. Alkışlar! 🎉"
+ },
+ "Solved in a single guess — **{n}** times this year. Take a bow. 🎉": {
+  "ar": "الحل من أول محاولة — عدد المرات هذه السنة: **{n}**. تستحقون التصفيق. 🎉",
+  "es": "Resuelto al primer intento — **{n}** veces este año. Un aplauso. 🎉",
+  "pt": "Resolvido na primeira tentativa — **{n}** vezes neste ano. Palmas! 🎉",
+  "fr": "Trouvé du premier coup — **{n}** fois cette année. Chapeau bas. 🎉",
+  "de": "Beim ersten Versuch gelöst — **{n}** Mal in diesem Jahr. Applaus! 🎉",
+  "tr": "Tek tahminde çözüldü — bu yıl **{n}** kez. Alkışlar! 🎉"
+ },
+ "Solved in a single guess — the only one all quarter. Take a bow. 🎉": {
+  "ar": "الحل من أول محاولة — المرة الوحيدة طوال الربع. تستحق التصفيق. 🎉",
+  "es": "Resuelto al primer intento — el único de todo el trimestre. Un aplauso. 🎉",
+  "pt": "Resolvido na primeira tentativa — o único do trimestre inteiro. Palmas! 🎉",
+  "fr": "Trouvé du premier coup — le seul de tout le trimestre. Chapeau bas. 🎉",
+  "de": "Beim ersten Versuch gelöst — das einzige Mal im ganzen Quartal. Applaus! 🎉",
+  "tr": "Tek tahminde çözüldü — tüm çeyrekte bir tek bu. Alkışlar! 🎉"
+ },
+ "Solved in a single guess — the only one all year. Take a bow. 🎉": {
+  "ar": "الحل من أول محاولة — المرة الوحيدة طوال السنة. تستحق التصفيق. 🎉",
+  "es": "Resuelto al primer intento — el único de todo el año. Un aplauso. 🎉",
+  "pt": "Resolvido na primeira tentativa — o único do ano inteiro. Palmas! 🎉",
+  "fr": "Trouvé du premier coup — le seul de toute l'année. Chapeau bas. 🎉",
+  "de": "Beim ersten Versuch gelöst — das einzige Mal im ganzen Jahr. Applaus! 🎉",
+  "tr": "Tek tahminde çözüldü — tüm yılda bir tek bu. Alkışlar! 🎉"
+ },
+ "Specific month (uses current year if year is omitted)": {
+  "ar": "شهر محدد (السنة الحالية إن لم تُحدد)",
+  "es": "Un mes concreto (del año actual si no indicas año)",
+  "pt": "Um mês específico (do ano atual se não informar o ano)",
+  "fr": "Un mois précis (année en cours si non indiquée)",
+  "de": "Bestimmter Monat (ohne Jahr: aktuelles Jahr)",
+  "tr": "Belirli bir ay (yıl verilmezse bu yıl)"
+ },
+ "Specific month to filter by (1–12); combined with year or current year": {
+  "ar": "شهر محدد (1–12) مع السنة المختارة أو الحالية",
+  "es": "Un mes concreto (1–12), del año indicado o del actual",
+  "pt": "Um mês específico (1–12), do ano informado ou do atual",
+  "fr": "Un mois précis (1–12), de l'année indiquée ou en cours",
+  "de": "Bestimmter Monat (1–12) im angegebenen oder aktuellen Jahr",
+  "tr": "Belirli bir ay (1–12); seçilen yıl veya bu yıl"
+ },
+ "Specific quarter to show (uses current year if year is omitted; overrides month)": {
+  "ar": "ربع محدد (السنة الحالية إن لم تُحدد، ويتقدم على الشهر)",
+  "es": "Un trimestre concreto (del año actual si no indicas año; prevalece sobre el mes)",
+  "pt": "Um trimestre específico (do ano atual se não informar; vale no lugar do mês)",
+  "fr": "Un trimestre précis (année en cours par défaut ; remplace le mois)",
+  "de": "Bestimmtes Quartal (ohne Jahr: aktuelles Jahr; geht vor Monat)",
+  "tr": "Belirli bir çeyrek (yıl verilmezse bu yıl; ayın yerine geçer)"
+ },
+ "Specific year to filter by": {
+  "ar": "سنة محددة",
+  "es": "Un año concreto",
+  "pt": "Um ano específico",
+  "fr": "Une année précise",
+  "de": "Bestimmtes Jahr",
+  "tr": "Belirli bir yıl"
+ },
+ "Specific year to filter by (e.g. 2024)": {
+  "ar": "سنة محددة (مثل 2024)",
+  "es": "Un año concreto (p. ej., 2024)",
+  "pt": "Um ano específico (ex.: 2024)",
+  "fr": "Une année précise (ex. : 2024)",
+  "de": "Bestimmtes Jahr (z. B. 2024)",
+  "tr": "Belirli bir yıl (ör. 2024)"
+ },
+ "Start recording your results again after opting out": {
+  "ar": "استأنف تسجيل نتائجك بعد إيقافه",
+  "es": "Vuelve a registrar tus resultados después de haberlo desactivado",
+  "pt": "Volta a registrar seus resultados depois de ter desativado",
+  "fr": "Reprend l'enregistrement de tes résultats après un arrêt",
+  "de": "Zeichnet deine Ergebnisse nach einem Widerspruch wieder auf",
+  "tr": "Kaydı durdurduktan sonra sonuçlarını yeniden kaydetmeye başlar"
+ },
+ "Still open somewhere in the world, so no answer yet.": {
+  "ar": "ما زال مفتوحًا في مكان ما من العالم، لذا لا إجابة بعد.",
+  "es": "Aún se puede jugar en algún lugar del mundo, así que todavía no hay respuesta.",
+  "pt": "Ainda está aberto em algum lugar do mundo, então nada de resposta por enquanto.",
+  "fr": "Encore ouvert quelque part dans le monde, donc pas de réponse pour l'instant.",
+  "de": "Irgendwo auf der Welt noch spielbar, deshalb noch keine Lösung.",
+  "tr": "Dünyanın bir yerinde hâlâ açık, o yüzden cevap henüz yok."
+ },
+ "The Metronome": {
+  "ar": "المنتظم كالساعة",
+  "es": "El Metrónomo",
+  "pt": "O Metrônomo",
+  "fr": "Le Métronome",
+  "de": "Das Metronom",
+  "tr": "Metronom"
+ },
+ "The language I post in": {
+  "ar": "اللغة التي أنشر بها",
+  "es": "El idioma en el que publico",
+  "pt": "O idioma em que eu publico",
+  "fr": "La langue de mes messages",
+  "de": "Die Sprache meiner Beiträge",
+  "tr": "Gönderilerimin dili"
+ },
+ "The world": {
+  "ar": "العالم",
+  "es": "El mundo",
+  "pt": "O mundo",
+  "fr": "Le monde",
+  "de": "Die Welt",
+  "tr": "Dünya"
+ },
+ "The world won by {gap}.": {
+  "ar": "فاز العالم بفارق {gap}.",
+  "es": "Ganó el mundo por {gap}.",
+  "pt": "O mundo venceu por {gap}.",
+  "fr": "Le monde gagne de {gap}.",
+  "de": "Die Welt gewinnt mit {gap} Vorsprung.",
+  "tr": "Dünya {gap} farkla kazandı."
+ },
+ "This person {who} got it in **1/6**... You didn't cheat now, did you?..": {
+  "ar": "وصل {who} إلى الحل في **1/6**... لم يكن هناك غش، أليس كذلك؟..",
+  "es": "{who} lo sacó en **1/6**... No habrás hecho trampa, ¿verdad?..",
+  "pt": "{who} acertou em **1/6**... Não foi trapaça, foi?..",
+  "fr": "{who} l'a trouvé en **1/6**... Pas de triche, hein ?..",
+  "de": "{who} hat es in **1/6** geschafft... Aber nicht geschummelt, oder?..",
+  "tr": "{who} **1/6** ile bildi... Hile yapmadın, değil mi?.."
+ },
+ "This puzzle doesn't count in this server.": {
+  "ar": "هذا اللغز لا يُحتسب في هذا السيرفر.",
+  "es": "Este puzle no cuenta en este servidor.",
+  "pt": "Este desafio não conta neste servidor.",
+  "fr": "Cette grille ne compte pas sur ce serveur.",
+  "de": "Dieses Rätsel zählt auf diesem Server nicht.",
+  "tr": "Bu bulmaca bu sunucuda sayılmıyor."
+ },
+ "Timezone": {
+  "ar": "المنطقة الزمنية",
+  "es": "Zona horaria",
+  "pt": "Fuso horário",
+  "fr": "Fuseau horaire",
+  "de": "Zeitzone",
+  "tr": "Saat dilimi"
+ },
+ "Too Close": {
+  "ar": "على الحافة",
+  "es": "Por los pelos",
+  "pt": "No sufoco",
+  "fr": "De justesse",
+  "de": "Knapp war's",
+  "tr": "Kıl Payı"
+ },
+ "Top 15 Wordle streaks (current era only)": {
+  "ar": "أطول 15 سلسلة في Wordle (الحقبة الحالية فقط)",
+  "es": "Las 15 mejores rachas de Wordle (solo la era actual)",
+  "pt": "As 15 maiores sequências no Wordle (só a era atual)",
+  "fr": "Les 15 meilleures séries Wordle (ère actuelle)",
+  "de": "Die 15 längsten Wordle-Serien (nur aktuelle Ära)",
+  "tr": "En uzun 15 Wordle serisi (yalnızca şimdiki dönem)"
+ },
+ "Two Good": {
+  "ar": "في محاولتين فقط",
+  "es": "A la segunda",
+  "pt": "De segunda",
+  "fr": "En deux temps",
+  "de": "Zwei genügen",
+  "tr": "İkide Tamam"
+ },
+ "Unbreakable": {
+  "ar": "لا يُكسر",
+  "es": "Irrompible",
+  "pt": "Inquebrável",
+  "fr": "Incassable",
+  "de": "Unzerbrechlich",
+  "tr": "Kırılmaz"
+ },
+ "Unstoppable": {
+  "ar": "لا يُوقَف",
+  "es": "Imparable",
+  "pt": "Imparável",
+  "fr": "Inarrêtable",
+  "de": "Unaufhaltsam",
+  "tr": "Durdurulamaz"
+ },
+ "User ID {id}": {
+  "ar": "معرّف العضو {id}",
+  "es": "ID de usuario {id}",
+  "pt": "ID de usuário {id}",
+  "fr": "ID utilisateur {id}",
+  "de": "Nutzer-ID {id}",
+  "tr": "Kullanıcı kimliği {id}"
+ },
+ "User to adjust": {
+  "ar": "العضو المطلوب تعديله",
+  "es": "Persona que ajustar",
+  "pt": "Pessoa a ajustar",
+  "fr": "Personne à modifier",
+  "de": "Betroffene Person",
+  "tr": "Düzenlenecek kişi"
+ },
+ "User to ban": {
+  "ar": "العضو المطلوب استبعاده",
+  "es": "Persona que excluir",
+  "pt": "Pessoa a excluir",
+  "fr": "Personne à exclure",
+  "de": "Auszuschließende Person",
+  "tr": "Çıkarılacak kişi"
+ },
+ "User to restore": {
+  "ar": "العضو المطلوب إعادة نتيجته",
+  "es": "Persona cuyo resultado se recupera",
+  "pt": "Pessoa cujo resultado volta a valer",
+  "fr": "Personne dont le résultat est rétabli",
+  "de": "Person, deren Ergebnis wieder zählt",
+  "tr": "Sonucu geri getirilecek kişi"
+ },
+ "User to unban": {
+  "ar": "العضو المطلوب إعادته",
+  "es": "Persona que readmitir",
+  "pt": "Pessoa a readmitir",
+  "fr": "Personne à réintégrer",
+  "de": "Wieder zuzulassende Person",
+  "tr": "Geri alınacak kişi"
+ },
+ "User whose result is being voided": {
+  "ar": "العضو المطلوب إلغاء نتيجته",
+  "es": "Persona cuyo resultado se anula",
+  "pt": "Pessoa cujo resultado será anulado",
+  "fr": "Personne dont le résultat est annulé",
+  "de": "Person, deren Ergebnis annulliert wird",
+  "tr": "Sonucu geçersiz sayılacak kişi"
+ },
+ "View all Crownle commands and features": {
+  "ar": "اعرض كل أوامر Crownle وميزاته",
+  "es": "Muestra todos los comandos y funciones de Crownle",
+  "pt": "Mostra todos os comandos e recursos do Crownle",
+  "fr": "Affiche toutes les commandes et fonctions de Crownle",
+  "de": "Zeigt alle Befehle und Funktionen von Crownle",
+  "tr": "Tüm Crownle komutlarını ve özelliklerini gösterir"
+ },
+ "View your Wordle stats": {
+  "ar": "اعرض إحصائياتك في Wordle",
+  "es": "Muestra tus estadísticas de Wordle",
+  "pt": "Mostra suas estatísticas no Wordle",
+  "fr": "Affiche tes statistiques Wordle",
+  "de": "Zeigt deine Wordle-Statistik",
+  "tr": "Wordle istatistiklerini gösterir"
+ },
+ "Warming Up": {
+  "ar": "إحماء",
+  "es": "Calentando",
+  "pt": "Aquecendo",
+  "fr": "Échauffement",
+  "de": "Warmgespielt",
+  "tr": "Isınma Turu"
+ },
+ "What you have unlocked, and what's left to get": {
+  "ar": "ما حققته من إنجازات وما تبقى لك",
+  "es": "Lo que has desbloqueado y lo que te falta",
+  "pt": "O que você já desbloqueou e o que ainda falta",
+  "fr": "Ce que tu as débloqué et ce qu'il te reste",
+  "de": "Was du freigeschaltet hast und was noch fehlt",
+  "tr": "Açtığın başarımlar ve geriye kalanlar"
+ },
+ "Where to post daily results and awards": {
+  "ar": "أين تُنشر النتائج اليومية والجوائز",
+  "es": "Dónde publicar los resultados diarios y los premios",
+  "pt": "Onde publicar os resultados diários e os prêmios",
+  "fr": "Où publier les résultats du jour et les récompenses",
+  "de": "Wo Tagesergebnisse und Auszeichnungen gepostet werden",
+  "tr": "Günlük sonuçların ve ödüllerin paylaşılacağı yer"
+ },
+ "Wherever results are posted": {
+  "ar": "حيثما تُنشر النتائج",
+  "es": "Donde se publiquen los resultados",
+  "pt": "Onde os resultados forem publicados",
+  "fr": "Là où les résultats sont publiés",
+  "de": "Dort, wo Ergebnisse gepostet werden",
+  "tr": "Sonuçlar nerede paylaşılırsa orada"
+ },
+ "Who to face (leave empty for your closest rival)": {
+  "ar": "من تريد مواجهته (اتركه فارغًا لأقرب منافس لك)",
+  "es": "A quién enfrentarte (vacío: tu rival más igualado)",
+  "pt": "Quem enfrentar (vazio: seu rival mais equilibrado)",
+  "fr": "Qui affronter (vide : ton rival le plus proche)",
+  "de": "Gegen wen (leer lassen für deinen engsten Rivalen)",
+  "tr": "Kiminle karşılaşacağın (boş bırak: en yakın rakibin)"
+ },
+ "Why this day is being voided (optional)": {
+  "ar": "سبب إلغاء هذا اليوم (اختياري)",
+  "es": "Por qué se anula este día (opcional)",
+  "pt": "Por que este dia será anulado (opcional)",
+  "fr": "Pourquoi ce jour est annulé (facultatif)",
+  "de": "Warum dieser Tag annulliert wird (optional)",
+  "tr": "Bu günün neden geçersiz sayıldığı (isteğe bağlı)"
+ },
+ "Why this result is being voided (optional)": {
+  "ar": "سبب إلغاء هذه النتيجة (اختياري)",
+  "es": "Por qué se anula este resultado (opcional)",
+  "pt": "Por que este resultado será anulado (opcional)",
+  "fr": "Pourquoi ce résultat est annulé (facultatif)",
+  "de": "Warum dieses Ergebnis annulliert wird (optional)",
+  "tr": "Bu sonucun neden geçersiz sayıldığı (isteğe bağlı)"
+ },
+ "Win 10 crowns alone": {
+  "ar": "اربح 10 تيجان منفردًا",
+  "es": "Gana 10 coronas en solitario",
+  "pt": "Ganhe 10 coroas sem empate",
+  "fr": "Gagne 10 couronnes en solo",
+  "de": "Gewinne 10 Kronen allein",
+  "tr": "Tek başına 10 taç kazan"
+ },
+ "Win 50 crowns": {
+  "ar": "اربح 50 تاجًا",
+  "es": "Gana 50 coronas",
+  "pt": "Ganhe 50 coroas",
+  "fr": "Gagne 50 couronnes",
+  "de": "Gewinne 50 Kronen",
+  "tr": "50 taç kazan"
+ },
+ "Win a crown": {
+  "ar": "اربح تاجًا",
+  "es": "Gana una corona",
+  "pt": "Ganhe uma coroa",
+  "fr": "Gagne une couronne",
+  "de": "Gewinne eine Krone",
+  "tr": "Bir taç kazan"
+ },
+ "Win a crown 3 days in a row": {
+  "ar": "اربح التاج 3 أيام متتالية",
+  "es": "Gana una corona 3 días seguidos",
+  "pt": "Ganhe uma coroa 3 dias seguidos",
+  "fr": "Gagne une couronne 3 jours d'affilée",
+  "de": "Gewinne an 3 Tagen in Folge eine Krone",
+  "tr": "Üst üste 3 gün taç kazan"
+ },
+ "Wordle number": {
+  "ar": "رقم Wordle",
+  "es": "Número de Wordle",
+  "pt": "Número do Wordle",
+  "fr": "Numéro du Wordle",
+  "de": "Wordle-Nummer",
+  "tr": "Wordle numarası"
+ },
+ "Wordle number the crown is for": {
+  "ar": "رقم Wordle الذي يُمنح تاجه",
+  "es": "Número del Wordle de la corona",
+  "pt": "Número do Wordle da coroa",
+  "fr": "Numéro du Wordle de la couronne",
+  "de": "Wordle-Nummer für die Krone",
+  "tr": "Tacın ait olduğu Wordle numarası"
+ },
+ "Wordle number to un-void": {
+  "ar": "رقم Wordle المطلوب إعادة احتسابه",
+  "es": "Número del Wordle que vuelve a contar",
+  "pt": "Número do Wordle que volta a contar",
+  "fr": "Numéro du Wordle à rétablir",
+  "de": "Wordle-Nummer, die wieder zählen soll",
+  "tr": "Yeniden sayılacak Wordle numarası"
+ },
+ "Wordle number to void": {
+  "ar": "رقم Wordle المطلوب إلغاؤه",
+  "es": "Número del Wordle que se anula",
+  "pt": "Número do Wordle a anular",
+  "fr": "Numéro du Wordle à annuler",
+  "de": "Wordle-Nummer, die annulliert wird",
+  "tr": "Geçersiz sayılacak Wordle numarası"
+ },
+ "Wordle number, e.g. 1790": {
+  "ar": "رقم Wordle، مثل 1790",
+  "es": "Número de Wordle, p. ej., 1790",
+  "pt": "Número do Wordle, ex.: 1790",
+  "fr": "Numéro du Wordle, ex. : 1790",
+  "de": "Wordle-Nummer, z. B. 1790",
+  "tr": "Wordle numarası, ör. 1790"
+ },
+ "World Class": {
+  "ar": "مستوى عالمي",
+  "es": "Clase mundial",
+  "pt": "Nível mundial",
+  "fr": "Classe mondiale",
+  "de": "Weltklasse",
+  "tr": "Dünya Klası"
+ },
+ "You against another player, on the puzzles you both played": {
+  "ar": "أنت ضد لاعب آخر في الألغاز التي لعبتماها معًا",
+  "es": "Tú contra otra persona, en los puzles que jugasteis los dos",
+  "pt": "Você contra outra pessoa, nos desafios que os dois jogaram",
+  "fr": "Toi contre quelqu'un d'autre, sur les grilles jouées par les deux",
+  "de": "Du gegen jemand anderen, bei den Rätseln, die ihr beide gespielt habt",
+  "tr": "İkinizin de oynadığı bulmacalarda sen ve başka bir oyuncu"
+ },
+ "You beat the world by {gap}! 🎉": {
+  "ar": "تغلبتم على العالم بفارق {gap}! 🎉",
+  "es": "¡Habéis ganado al mundo por {gap}! 🎉",
+  "pt": "Vocês venceram o mundo por {gap}! 🎉",
+  "fr": "Vous battez le monde de {gap} ! 🎉",
+  "de": "Ihr schlagt die Welt um {gap}! 🎉",
+  "tr": "Dünyayı {gap} farkla geçtiniz! 🎉"
+ },
+ "Your group": {
+  "ar": "مجموعتكم",
+  "es": "Vuestro grupo",
+  "pt": "Seu grupo",
+  "fr": "Votre groupe",
+  "de": "Eure Gruppe",
+  "tr": "Grubunuz"
+ },
+ "Your server's timezone, e.g. Europe/London": {
+  "ar": "المنطقة الزمنية للسيرفر، مثل Europe/London",
+  "es": "La zona horaria del servidor, p. ej., Europe/London",
+  "pt": "O fuso horário do servidor, ex.: Europe/London",
+  "fr": "Le fuseau horaire du serveur, ex. : Europe/London",
+  "de": "Die Zeitzone des Servers, z. B. Europe/London",
+  "tr": "Sunucunun saat dilimi, ör. Europe/London"
+ },
+ "`/import` — run it in your Wordle channel to load past results\n`/setup` — set your language and timezone, choose the channel and how much I post": {
+  "ar": "استخدموا `/import` في قناة Wordle لتحميل النتائج السابقة\nاستخدموا `/setup` لتحديد اللغة والمنطقة الزمنية والقناة ومقدار ما أنشره",
+  "es": "`/import` — úsalo en vuestro canal de Wordle para cargar los resultados antiguos\n`/setup` — elige el idioma, la zona horaria, el canal y cuánto publico",
+  "pt": "`/import` — use no canal do Wordle para carregar os resultados antigos\n`/setup` — escolha o idioma, o fuso horário, o canal e quanto eu publico",
+  "fr": "`/import` — à lancer dans votre salon Wordle pour charger les anciens résultats\n`/setup` — choisis la langue, le fuseau horaire, le salon et la fréquence de mes messages",
+  "de": "`/import` — im Wordle-Kanal ausführen, um alte Ergebnisse zu laden\n`/setup` — Sprache, Zeitzone und Kanal wählen und wie viel ich poste",
+  "tr": "`/import` — eski sonuçları yüklemek için Wordle kanalınızda çalıştırın\n`/setup` — dili, saat dilimini, kanalı ve ne kadar paylaşacağımı seçin"
+ },
+ "avg {average}": {
+  "ar": "المتوسط {average}",
+  "es": "media {average}",
+  "pt": "média {average}",
+  "fr": "moyenne {average}",
+  "de": "Schnitt {average}",
+  "tr": "ortalama {average}"
+ },
+ "current (default), legacy (before this server's current era) or combined": {
+  "ar": "current (افتراضي) أو legacy (ما قبل الحقبة الحالية) أو combined",
+  "es": "current (por defecto), legacy (antes de la era actual del servidor) o combined",
+  "pt": "current (padrão), legacy (antes da era atual do servidor) ou combined",
+  "fr": "current (par défaut), legacy (avant l'ère actuelle du serveur) ou combined",
+  "de": "current (Standard), legacy (vor der aktuellen Ära des Servers) oder combined",
+  "tr": "current (varsayılan), legacy (sunucunun şimdiki döneminden öncesi) veya combined"
+ },
+ "current season (default) or all for the full era": {
+  "ar": "الموسم الحالي (افتراضي) أو all للحقبة كاملة",
+  "es": "la temporada actual (por defecto) o all para toda la era",
+  "pt": "a temporada atual (padrão) ou all para a era inteira",
+  "fr": "la saison en cours (par défaut) ou all pour toute l'ère",
+  "de": "aktuelle Saison (Standard) oder all für die ganze Ära",
+  "tr": "şimdiki sezon (varsayılan) veya tüm dönem için all"
+ },
+ "most consistent scorer — results typically land within {spread} of their {average} average, over {games} games": {
+  "ar": "الأكثر ثباتًا — النتائج عادةً في حدود {spread} من متوسط {average}، المباريات: {games}",
+  "es": "resultados más constantes — suelen quedar a {spread} de su media de {average}, en {games} partidas",
+  "pt": "resultados mais constantes — costumam ficar a {spread} da média de {average}, em {games} partidas",
+  "fr": "scores les plus réguliers — en général à {spread} de sa moyenne de {average}, sur {games} parties",
+  "de": "konstanteste Ergebnisse — meist höchstens {spread} vom Schnitt {average} entfernt, in {games} Spielen",
+  "tr": "en istikrarlı oyuncu — {games} oyunda sonuçları genelde {average} ortalamasının {spread} yakınında"
+ },
+ "no-fail avg": {
+  "ar": "المتوسط دون الإخفاقات",
+  "es": "media sin fallos",
+  "pt": "média sem falhas",
+  "fr": "moyenne sans les échecs",
+  "de": "Schnitt ohne Fehlschläge",
+  "tr": "X/6 hariç ortalama"
+ },
+ "the most consistent scorer in the group.\nResults typically land within **{spread}** of their own average — very few disaster days ({games} games).": {
+  "ar": "الأكثر ثباتًا في المجموعة.\nالنتائج عادةً في حدود **{spread}** من المتوسط الشخصي — أيام سيئة نادرة (المباريات: {games}).",
+  "es": "los resultados más constantes del grupo.\nSuelen quedar a **{spread}** de su propia media — muy pocos días desastrosos ({games} partidas).",
+  "pt": "os resultados mais constantes do grupo.\nCostumam ficar a **{spread}** da própria média — pouquíssimos dias ruins ({games} partidas).",
+  "fr": "les scores les plus réguliers du groupe.\nEn général à **{spread}** de sa propre moyenne — très peu de jours catastrophiques ({games} parties).",
+  "de": "die konstantesten Ergebnisse der Gruppe.\nMeist höchstens **{spread}** vom eigenen Schnitt entfernt — kaum Katastrophentage ({games} Spiele).",
+  "tr": "grubun en istikrarlı oyuncusu.\nSonuçları genelde kendi ortalamasının **{spread}** yakınında — felaket günü çok az ({games} oyun)."
+ },
+ "the world, on the same puzzles": {
+  "ar": "العالم في الألغاز نفسها",
+  "es": "el mundo, en los mismos puzles",
+  "pt": "o mundo, nos mesmos desafios",
+  "fr": "le monde, sur les mêmes grilles",
+  "de": "die Welt, bei denselben Rätseln",
+  "tr": "dünya, aynı bulmacalarda"
+ },
+ "{average} average in {month} over {games} games": {
+  "ar": "متوسط {average} في {month}، المباريات: {games}",
+  "es": "media de {average} en {month}, en {games} partidas",
+  "pt": "média de {average} em {month}, em {games} partidas",
+  "fr": "{average} de moyenne en {month} sur {games} parties",
+  "de": "Schnitt {average} im {month} in {games} Spielen",
+  "tr": "{month} ayında {games} oyunda {average} ortalama"
+ },
+ "{average} average over {games} games": {
+  "ar": "متوسط {average}، المباريات: {games}",
+  "es": "media de {average} en {games} partidas",
+  "pt": "média de {average} em {games} partidas",
+  "fr": "{average} de moyenne sur {games} parties",
+  "de": "Schnitt {average} in {games} Spielen",
+  "tr": "{games} oyunda {average} ortalama"
+ },
+ "{average} average, when the world averaged {world} on the same {n} puzzles": {
+  "ar": "متوسط {average} مقابل {world} للعالم في الألغاز نفسها ({n})",
+  "es": "media de {average}, frente a {world} del mundo en los mismos {n} puzles",
+  "pt": "média de {average}, contra {world} do mundo nos mesmos {n} desafios",
+  "fr": "{average} de moyenne, contre {world} pour le monde sur les {n} mêmes grilles",
+  "de": "Schnitt {average}, während die Welt bei denselben {n} Rätseln auf {world} kam",
+  "tr": "{average} ortalama; dünya aynı {n} bulmacada {world}"
+ },
+ "{before} → {after}, an improvement of {gap}": {
+  "ar": "من {before} إلى {after}، تحسن بمقدار {gap}",
+  "es": "{before} → {after}, una mejora de {gap}",
+  "pt": "{before} → {after}, uma melhora de {gap}",
+  "fr": "{before} → {after}, soit {gap} de mieux",
+  "de": "{before} → {after}, eine Verbesserung um {gap}",
+  "tr": "{before} → {after}, {gap} gelişme"
+ },
+ "{day} {month} {year}": {
+  "ar": "{day} {month} {year}",
+  "es": "{day} de {month} de {year}",
+  "pt": "{day} de {month} de {year}",
+  "fr": "{day} {month} {year}",
+  "de": "{day}. {month} {year}",
+  "tr": "{day} {month} {year}"
+ },
+ "{month} {year}": {
+  "ar": "{month} {year}",
+  "es": "{month} de {year}",
+  "pt": "{month} de {year}",
+  "fr": "{month} {year}",
+  "de": "{month} {year}",
+  "tr": "{month} {year}"
+ },
+ "{names} and {n} more": {
+  "ar": "{names} و{n} غيرهم",
+  "es": "{names} y {n} más",
+  "pt": "{names} e mais {n}",
+  "fr": "{names} et {n} de plus",
+  "de": "{names} und {n} weitere",
+  "tr": "{names} ve {n} kişi daha"
+ },
+ "{name}: {own}/6 against {other}/6 on Wordle #{number}": {
+  "ar": "{name}: ‏{own}/6 مقابل {other}/6 في Wordle #{number}",
+  "es": "{name}: {own}/6 contra {other}/6 en el Wordle #{number}",
+  "pt": "{name}: {own}/6 contra {other}/6 no Wordle #{number}",
+  "fr": "{name} : {own}/6 contre {other}/6 au Wordle #{number}",
+  "de": "{name}: {own}/6 gegen {other}/6 bei Wordle #{number}",
+  "tr": "{name}: Wordle #{number} için {other}/6 karşısında {own}/6"
+ },
+ "{n} Crown 👑": {
+  "ar": "{n} 👑",
+  "es": "{n} corona 👑",
+  "pt": "{n} coroa 👑",
+  "fr": "{n} couronne 👑",
+  "de": "{n} Krone 👑",
+  "tr": "{n} taç 👑"
+ },
+ "{n} Crowns 👑": {
+  "ar": "التيجان: {n} 👑",
+  "es": "{n} coronas 👑",
+  "pt": "{n} coroas 👑",
+  "fr": "{n} couronnes 👑",
+  "de": "{n} Kronen 👑",
+  "tr": "{n} taç 👑"
+ },
+ "{n} Fail 💀": {
+  "ar": "{n} 💀",
+  "es": "{n} fallo 💀",
+  "pt": "{n} falha 💀",
+  "fr": "{n} échec 💀",
+  "de": "{n} Fehlschlag 💀",
+  "tr": "{n} kez bilemedi 💀"
+ },
+ "{n} Fails 💀": {
+  "ar": "الإخفاقات: {n} 💀",
+  "es": "{n} fallos 💀",
+  "pt": "{n} falhas 💀",
+  "fr": "{n} échecs 💀",
+  "de": "{n} Fehlschläge 💀",
+  "tr": "{n} kez bilemedi 💀"
+ },
+ "{n} Uncontended 🥇": {
+  "ar": "المنفردة: {n} 🥇",
+  "es": "{n} en solitario 🥇",
+  "pt": "{n} sem empate 🥇",
+  "fr": "{n} en solo 🥇",
+  "de": "{n} allein gewonnen 🥇",
+  "tr": "{n} kez tek başına 🥇"
+ },
+ "{n} awards": {
+  "ar": "الجوائز: {n}",
+  "es": "{n} premios",
+  "pt": "{n} prêmios",
+  "fr": "{n} récompenses",
+  "de": "{n} Auszeichnungen",
+  "tr": "{n} ödül"
+ },
+ "{n} days in a row": {
+  "ar": "أيام متتالية: {n}",
+  "es": "{n} días seguidos",
+  "pt": "{n} dias seguidos",
+  "fr": "{n} jours d'affilée",
+  "de": "{n} Tage in Folge",
+  "tr": "üst üste {n} gün"
+ },
+ "{n} games": {
+  "ar": "المباريات: {n}",
+  "es": "{n} partidas",
+  "pt": "{n} partidas",
+  "fr": "{n} parties",
+  "de": "{n} Spiele",
+  "tr": "{n} oyun"
+ },
+ "{n} in a row": {
+  "ar": "متتالية: {n}",
+  "es": "{n} seguidos",
+  "pt": "{n} seguidos",
+  "fr": "{n} d'affilée",
+  "de": "{n} in Folge",
+  "tr": "üst üste {n}"
+ },
+ "{n} of {total} unlocked": {
+  "ar": "المحقق: {n} من {total}",
+  "es": "{n} de {total} desbloqueados",
+  "pt": "{n} de {total} desbloqueadas",
+  "fr": "{n} sur {total} débloqués",
+  "de": "{n} von {total} freigeschaltet",
+  "tr": "{total} başarımdan {n} tanesi açıldı"
+ },
+ "{n} players": {
+  "ar": "اللاعبون: {n}",
+  "es": "{n} jugadores",
+  "pt": "{n} jogadores",
+  "fr": "{n} joueurs",
+  "de": "{n} Spieler",
+  "tr": "{n} oyuncu"
+ },
+ "{n} uncontended crowns": {
+  "ar": "تيجان منفردة: {n}",
+  "es": "{n} coronas en solitario",
+  "pt": "{n} coroas sem empate",
+  "fr": "{n} couronnes en solo",
+  "de": "{n} alleinige Kronen",
+  "tr": "tek başına {n} taç"
+ },
+ "{own} against {world}, on the same puzzle": {
+  "ar": "{own} مقابل {world} في اللغز نفسه",
+  "es": "{own} frente a {world}, en el mismo puzle",
+  "pt": "{own} contra {world}, no mesmo desafio",
+  "fr": "{own} contre {world}, sur la même grille",
+  "de": "{own} gegen {world}, beim selben Rätsel",
+  "tr": "aynı bulmacada {world} karşısında {own}"
+ },
+ "{own} against {world}, on the same {n} puzzles": {
+  "ar": "{own} مقابل {world} في الألغاز نفسها ({n})",
+  "es": "{own} frente a {world}, en los mismos {n} puzles",
+  "pt": "{own} contra {world}, nos mesmos {n} desafios",
+  "fr": "{own} contre {world}, sur les {n} mêmes grilles",
+  "de": "{own} gegen {world}, bei denselben {n} Rätseln",
+  "tr": "aynı {n} bulmacada {world} karşısında {own}"
+ },
+ "{puzzle} ({date}) — the group averaged {average} with {fails} fails across {n} players": {
+  "ar": "{puzzle} ({date}) — متوسط المجموعة {average}، الإخفاقات: {fails}، اللاعبون: {n}",
+  "es": "{puzzle} ({date}) — media del grupo: {average}, fallos: {fails}, jugadores: {n}",
+  "pt": "{puzzle} ({date}) — média do grupo: {average}, falhas: {fails}, jogadores: {n}",
+  "fr": "{puzzle} ({date}) — moyenne du groupe : {average}, échecs : {fails}, joueurs : {n}",
+  "de": "{puzzle} ({date}) — Gruppenschnitt: {average}, nicht gelöst: {fails}, Spieler: {n}",
+  "tr": "{puzzle} ({date}) — grup ortalaması: {average}, bilemeyen: {fails}, oyuncu: {n}"
+ },
+ "{result}/6 on {puzzle} ({date}) — the rest of the group averaged {average} across {n} players": {
+  "ar": "{result}/6 في {puzzle} ({date}) — متوسط بقية المجموعة {average}، اللاعبون: {n}",
+  "es": "{result}/6 en {puzzle} ({date}) — media del resto del grupo: {average}, jugadores: {n}",
+  "pt": "{result}/6 em {puzzle} ({date}) — média do resto do grupo: {average}, jogadores: {n}",
+  "fr": "{result}/6 à {puzzle} ({date}) — moyenne du reste du groupe : {average}, joueurs : {n}",
+  "de": "{result}/6 bei {puzzle} ({date}) — Schnitt der übrigen Gruppe: {average}, Spieler: {n}",
+  "tr": "{puzzle} için {result}/6 ({date}) — grubun geri kalanının ortalaması: {average}, oyuncu: {n}"
+ },
+ "{score}/100 — {average} avg, {crowns} crowns, {solo} uncontended, best solve +{solve}, {games} games": {
+  "ar": "{score}/100 — المتوسط {average}، التيجان {crowns}، المنفردة {solo}، أفضل حل +{solve}، المباريات {games}",
+  "es": "{score}/100 — media {average}, coronas: {crowns}, en solitario: {solo}, mejor acierto +{solve}, partidas: {games}",
+  "pt": "{score}/100 — média {average}, coroas: {crowns}, sem empate: {solo}, melhor acerto +{solve}, partidas: {games}",
+  "fr": "{score}/100 — moyenne {average}, couronnes : {crowns}, en solo : {solo}, plus belle réussite +{solve}, parties : {games}",
+  "de": "{score}/100 — Schnitt {average}, Kronen: {crowns}, davon allein: {solo}, beste Lösung +{solve}, Spiele: {games}",
+  "tr": "{score}/100 — ortalama {average}, taç: {crowns}, tek başına: {solo}, en iyi çözüm +{solve}, oyun: {games}"
+ },
+ "{who} just beat their personal best with **{n}/6**. Good Job 👍": {
+  "ar": "رقم شخصي جديد من {who}: **{n}/6**. أحسنت 👍",
+  "es": "{who} acaba de superar su récord personal con **{n}/6**. ¡Bien hecho! 👍",
+  "pt": "{who} acabou de bater seu recorde pessoal com **{n}/6**. Mandou bem 👍",
+  "fr": "{who} vient de battre son record personnel avec **{n}/6**. Bien joué 👍",
+  "de": "{who} hat mit **{n}/6** die eigene Bestleistung geknackt. Gut gemacht 👍",
+  "tr": "{who} **{n}/6** ile kişisel rekorunu kırdı. Tebrikler 👍"
+ },
+ "• Reads pasted results (`Wordle 1,234 3/6`)": {
+  "ar": "• يقرأ النتائج الملصقة (`Wordle 1,234 3/6`)",
+  "es": "• Lee los resultados pegados (`Wordle 1,234 3/6`)",
+  "pt": "• Lê resultados colados (`Wordle 1,234 3/6`)",
+  "fr": "• Lit les résultats collés (`Wordle 1,234 3/6`)",
+  "de": "• Liest eingefügte Ergebnisse (`Wordle 1,234 3/6`)",
+  "tr": "• Yapıştırılan sonuçları okur (`Wordle 1,234 3/6`)"
+ },
+ "• Reads the official Wordle app's daily summaries and shares": {
+  "ar": "• يقرأ الملخصات اليومية والمشاركات من تطبيق Wordle الرسمي",
+  "es": "• Lee los resúmenes diarios y resultados compartidos de la app oficial de Wordle",
+  "pt": "• Lê os resumos diários e resultados compartilhados do app oficial do Wordle",
+  "fr": "• Lit les résumés quotidiens et les partages de l'app Wordle officielle",
+  "de": "• Liest Tagesübersichten und geteilte Ergebnisse der offiziellen Wordle-App",
+  "tr": "• Resmî Wordle uygulamasının günlük özetlerini ve paylaşımlarını okur"
+ },
+ "• The official Wordle app's daily summary is read automatically\n• Or paste your result from the New York Times: `Wordle 1,418 3/6`\n• Finished after the summary was posted, or in another time zone? Share or paste your result and it still counts": {
+  "ar": "• يُقرأ الملخص اليومي من تطبيق Wordle الرسمي تلقائيًا\n• أو الصق نتيجتك من New York Times: ‏`Wordle 1,418 3/6`\n• أنهيت بعد نشر الملخص أو في منطقة زمنية أخرى؟ شارك نتيجتك أو الصقها وستُحتسب",
+  "es": "• El resumen diario de la app oficial de Wordle se lee automáticamente\n• O pega tu resultado del New York Times: `Wordle 1,418 3/6`\n• ¿Terminaste después del resumen o en otra zona horaria? Comparte o pega tu resultado y contará igual",
+  "pt": "• O resumo diário do app oficial do Wordle é lido automaticamente\n• Ou cole seu resultado do New York Times: `Wordle 1,418 3/6`\n• Terminou depois do resumo ou em outro fuso horário? Compartilhe ou cole seu resultado e ele ainda conta",
+  "fr": "• Le résumé quotidien de l'app Wordle officielle est lu automatiquement\n• Ou colle ton résultat du New York Times : `Wordle 1,418 3/6`\n• Fini après le résumé, ou dans un autre fuseau horaire ? Partage ou colle ton résultat, il comptera quand même",
+  "de": "• Die Tagesübersicht der offiziellen Wordle-App wird automatisch gelesen\n• Oder füge dein Ergebnis der New York Times ein: `Wordle 1,418 3/6`\n• Erst nach der Übersicht fertig oder in einer anderen Zeitzone? Teile dein Ergebnis oder füge es ein, es zählt trotzdem",
+  "tr": "• Resmî Wordle uygulamasının günlük özeti otomatik okunur\n• Ya da New York Times sonucunu yapıştır: `Wordle 1,418 3/6`\n• Özetten sonra mı bitirdin ya da başka bir saat diliminde misin? Sonucunu paylaş ya da yapıştır, yine de sayılır"
+ },
+ "• Tracks 👑 crowns (first-place finishes)\n• Tracks 🥇 uncontested crowns (solo first-place)\n• Posts the leaderboard and awards (see `/setup`)\n• Leaderboards reset each quarter; past seasons stay queryable": {
+  "ar": "• يحسب التيجان 👑 (المركز الأول)\n• يحسب التيجان المنفردة 🥇 (المركز الأول دون تعادل)\n• ينشر الترتيب والجوائز (انظر `/setup`)\n• يبدأ الترتيب من جديد كل ربع، وتبقى المواسم السابقة متاحة",
+  "es": "• Cuenta las coronas 👑 (primeros puestos)\n• Cuenta las coronas en solitario 🥇 (primero sin empate)\n• Publica la clasificación y los premios (mira `/setup`)\n• La clasificación empieza de cero cada trimestre; las temporadas anteriores se pueden consultar",
+  "pt": "• Conta as coroas 👑 (primeiros lugares)\n• Conta as coroas sem empate 🥇 (primeiro lugar sozinho)\n• Publica o ranking e os prêmios (veja `/setup`)\n• O ranking recomeça a cada trimestre; as temporadas passadas continuam disponíveis",
+  "fr": "• Compte les couronnes 👑 (premières places)\n• Compte les couronnes en solo 🥇 (premier sans égalité)\n• Publie le classement et les récompenses (voir `/setup`)\n• Le classement repart de zéro chaque trimestre ; les saisons passées restent consultables",
+  "de": "• Zählt Kronen 👑 (erste Plätze)\n• Zählt alleinige Kronen 🥇 (erster Platz ohne Gleichstand)\n• Postet Rangliste und Auszeichnungen (siehe `/setup`)\n• Die Rangliste beginnt jedes Quartal neu; frühere Saisons bleiben abrufbar",
+  "tr": "• Taçları sayar 👑 (birincilikler)\n• Tek başına kazanılan taçları sayar 🥇 (beraberliksiz birincilik)\n• Sıralamayı ve ödülleri paylaşır (bkz. `/setup`)\n• Sıralama her çeyrekte sıfırdan başlar; geçmiş sezonlara bakılabilir"
+ },
+ "…and {n} more": {
+  "ar": "…و{n} غير ذلك",
+  "es": "…y {n} más",
+  "pt": "…e mais {n}",
+  "fr": "…et {n} de plus",
+  "de": "…und {n} weitere",
+  "tr": "…ve {n} tane daha"
+ },
+ "ℹ️ No Wordle scores found for {name}.": {
+  "ar": "ℹ️ لا توجد نتائج Wordle لـ {name}.",
+  "es": "ℹ️ No hay resultados de Wordle de {name}.",
+  "pt": "ℹ️ Nenhum resultado de Wordle de {name}.",
+  "fr": "ℹ️ Aucun résultat Wordle pour {name}.",
+  "de": "ℹ️ Keine Wordle-Ergebnisse für {name} gefunden.",
+  "tr": "ℹ️ {name} için Wordle sonucu bulunamadı."
+ },
+ "ℹ️ This server has only one era, so there's no legacy board to show.": {
+  "ar": "ℹ️ لهذا السيرفر حقبة واحدة فقط، فلا يوجد ترتيب لحقبة سابقة.",
+  "es": "ℹ️ Este servidor solo tiene una era, así que no hay clasificación anterior.",
+  "pt": "ℹ️ Este servidor só tem uma era, então não há ranking anterior.",
+  "fr": "ℹ️ Ce serveur n'a qu'une seule ère, il n'y a donc pas d'ancien classement.",
+  "de": "ℹ️ Dieser Server hat nur eine Ära, daher gibt es keine frühere Rangliste.",
+  "tr": "ℹ️ Bu sunucunun tek bir dönemi var, gösterilecek eski sıralama yok."
+ },
+ "ℹ️ Your results are already being recorded here.": {
+  "ar": "ℹ️ نتائجك تُسجَّل هنا بالفعل.",
+  "es": "ℹ️ Tus resultados ya se registran aquí.",
+  "pt": "ℹ️ Seus resultados já estão sendo registrados aqui.",
+  "fr": "ℹ️ Tes résultats sont déjà enregistrés ici.",
+  "de": "ℹ️ Deine Ergebnisse werden hier bereits gespeichert.",
+  "tr": "ℹ️ Sonuçların zaten burada kaydediliyor."
+ },
+ "≥{n} games": {
+  "ar": "المباريات ≥ {n}",
+  "es": "≥{n} partidas",
+  "pt": "≥{n} partidas",
+  "fr": "≥{n} parties",
+  "de": "≥{n} Spiele",
+  "tr": "≥{n} oyun"
+ },
+ "⏳ An import is already running in this server.": {
+  "ar": "⏳ يوجد استيراد قيد التنفيذ في هذا السيرفر.",
+  "es": "⏳ Ya hay una importación en marcha en este servidor.",
+  "pt": "⏳ Já há uma importação em andamento neste servidor.",
+  "fr": "⏳ Une importation est déjà en cours sur ce serveur.",
+  "de": "⏳ Auf diesem Server läuft bereits ein Import.",
+  "tr": "⏳ Bu sunucuda zaten bir aktarım sürüyor."
+ },
+ "⏳ Deleting…": {
+  "ar": "⏳ جارٍ الحذف…",
+  "es": "⏳ Borrando…",
+  "pt": "⏳ Apagando…",
+  "fr": "⏳ Suppression…",
+  "de": "⏳ Wird gelöscht…",
+  "tr": "⏳ Siliniyor…"
+ },
+ "⏳ I'm busy importing for other servers. Please try again in a few minutes.": {
+  "ar": "⏳ أستورد الآن لسيرفرات أخرى. أعد المحاولة بعد بضع دقائق.",
+  "es": "⏳ Estoy importando para otros servidores. Inténtalo de nuevo en unos minutos.",
+  "pt": "⏳ Estou importando para outros servidores. Tente de novo em alguns minutos.",
+  "fr": "⏳ J'importe déjà pour d'autres serveurs. Réessaie dans quelques minutes.",
+  "de": "⏳ Ich importiere gerade für andere Server. Versuch es in ein paar Minuten noch einmal.",
+  "tr": "⏳ Şu an başka sunucular için aktarım yapıyorum. Birkaç dakika sonra yeniden dene."
+ },
+ "⏳ Reading this channel's history. I'll post the result here.": {
+  "ar": "⏳ أقرأ سجل هذه القناة. سأنشر النتيجة هنا.",
+  "es": "⏳ Leyendo el historial de este canal. Publicaré el resultado aquí.",
+  "pt": "⏳ Lendo o histórico deste canal. Vou publicar o resultado aqui.",
+  "fr": "⏳ Je lis l'historique de ce salon. Je publierai le résultat ici.",
+  "de": "⏳ Ich lese den Verlauf dieses Kanals. Das Ergebnis poste ich hier.",
+  "tr": "⏳ Bu kanalın geçmişini okuyorum. Sonucu burada paylaşacağım."
+ },
+ "⚔️ No rival yet. You need {n} puzzles in common with someone here.": {
+  "ar": "⚔️ لا منافس لك بعد. يلزم أن تشترك مع أحد هنا في عدد ألغاز لا يقل عن {n}.",
+  "es": "⚔️ Aún no tienes rival. Necesitas {n} puzles en común con alguien de aquí.",
+  "pt": "⚔️ Você ainda não tem rival. Precisa de {n} desafios em comum com alguém daqui.",
+  "fr": "⚔️ Pas encore de rival. Il te faut {n} grilles en commun avec quelqu'un d'ici.",
+  "de": "⚔️ Noch kein Rivale. Du brauchst {n} gemeinsame Rätsel mit jemandem hier.",
+  "tr": "⚔️ Henüz rakibin yok. Buradan biriyle {n} ortak bulmacan olmalı."
+ },
+ "⚔️ You and {name} haven't played the same puzzle yet.": {
+  "ar": "⚔️ لم تلعب أنت و{name} اللغز نفسه بعد.",
+  "es": "⚔️ {name} y tú aún no habéis jugado el mismo puzle.",
+  "pt": "⚔️ Você e {name} ainda não jogaram o mesmo desafio.",
+  "fr": "⚔️ {name} et toi n'avez pas encore joué la même grille.",
+  "de": "⚔️ Du und {name} habt noch nicht dasselbe Rätsel gespielt.",
+  "tr": "⚔️ Sen ve {name} henüz aynı bulmacayı oynamadınız."
+ },
+ "⚔️ {me} vs {them}": {
+  "ar": "⚔️ {me} ضد {them}",
+  "es": "⚔️ {me} contra {them}",
+  "pt": "⚔️ {me} contra {them}",
+  "fr": "⚔️ {me} contre {them}",
+  "de": "⚔️ {me} gegen {them}",
+  "tr": "⚔️ {me} - {them}"
+ },
+ "⚔️ {name}'s crown run is over after {n} days, ended by {winners}.": {
+  "ar": "⚔️ انتهت سلسلة تيجان {name}، وكان عدد أيامها {n}. أنهاها: {winners}.",
+  "es": "⚔️ Se acabó la racha de coronas de {name} tras {n} días. La corta: {winners}.",
+  "pt": "⚔️ Acabou a sequência de coroas de {name} após {n} dias. Quem encerrou: {winners}.",
+  "fr": "⚔️ Fin de la série de couronnes de {name} après {n} jours, stoppée par {winners}.",
+  "de": "⚔️ Die Kronen-Serie von {name} ist nach {n} Tagen vorbei, beendet von {winners}.",
+  "tr": "⚔️ {name} için {n} günlük taç serisi bitti. Bitiren: {winners}."
+ },
+ "⚙️ Crownle settings": {
+  "ar": "⚙️ إعدادات Crownle",
+  "es": "⚙️ Ajustes de Crownle",
+  "pt": "⚙️ Configurações do Crownle",
+  "fr": "⚙️ Réglages de Crownle",
+  "de": "⚙️ Crownle-Einstellungen",
+  "tr": "⚙️ Crownle ayarları"
+ },
+ "⚠️ Something went wrong. Please try again in a moment.": {
+  "ar": "⚠️ حدث خطأ ما. أعد المحاولة بعد قليل.",
+  "es": "⚠️ Algo ha fallado. Inténtalo de nuevo en un momento.",
+  "pt": "⚠️ Algo deu errado. Tente de novo daqui a pouco.",
+  "fr": "⚠️ Un problème est survenu. Réessaie dans un instant.",
+  "de": "⚠️ Etwas ist schiefgelaufen. Versuch es gleich noch einmal.",
+  "tr": "⚠️ Bir şeyler ters gitti. Birazdan yeniden dene."
+ },
+ "⚠️ This permanently deletes your scores, streaks, crowns and awards in this server. It can't be undone.": {
+  "ar": "⚠️ سيحذف هذا نتائجك وسلاسلك وتيجانك وجوائزك في هذا السيرفر نهائيًا. لا يمكن التراجع عنه.",
+  "es": "⚠️ Esto borra para siempre tus resultados, rachas, coronas y premios en este servidor. No se puede deshacer.",
+  "pt": "⚠️ Isso apaga para sempre seus resultados, sequências, coroas e prêmios neste servidor. Não dá para desfazer.",
+  "fr": "⚠️ Cela supprime définitivement tes scores, séries, couronnes et récompenses sur ce serveur. C'est irréversible.",
+  "de": "⚠️ Das löscht deine Ergebnisse, Serien, Kronen und Auszeichnungen auf diesem Server endgültig. Es lässt sich nicht rückgängig machen.",
+  "tr": "⚠️ Bu, bu sunucudaki sonuçlarını, serilerini, taçlarını ve ödüllerini kalıcı olarak siler. Geri alınamaz."
+ },
+ "⛔ This user is banned from leaderboards.": {
+  "ar": "⛔ هذا العضو مستبعد من الترتيب.",
+  "es": "⛔ Esta persona está excluida de las clasificaciones.",
+  "pt": "⛔ Esta pessoa está excluída dos rankings.",
+  "fr": "⛔ Cette personne est exclue des classements.",
+  "de": "⛔ Diese Person ist von den Ranglisten ausgeschlossen.",
+  "tr": "⛔ Bu kişi sıralamalardan çıkarılmış."
+ },
+ "⛔ You need the Manage Server permission to use this command.": {
+  "ar": "⛔ تحتاج إلى صلاحية إدارة السيرفر لاستخدام هذا الأمر.",
+  "es": "⛔ Necesitas el permiso Gestionar servidor para usar este comando.",
+  "pt": "⛔ Você precisa da permissão Gerenciar servidor para usar este comando.",
+  "fr": "⛔ Il te faut la permission Gérer le serveur pour utiliser cette commande.",
+  "de": "⛔ Für diesen Befehl brauchst du die Berechtigung „Server verwalten“.",
+  "tr": "⛔ Bu komut için Sunucuyu Yönet iznine ihtiyacın var."
+ },
+ "✅ I'll record your results here from now on.": {
+  "ar": "✅ سأسجل نتائجك هنا من الآن فصاعدًا.",
+  "es": "✅ A partir de ahora registraré aquí tus resultados.",
+  "pt": "✅ A partir de agora vou registrar seus resultados aqui.",
+  "fr": "✅ J'enregistrerai tes résultats ici à partir de maintenant.",
+  "de": "✅ Ab jetzt speichere ich deine Ergebnisse hier.",
+  "tr": "✅ Bundan sonra sonuçlarını burada kaydedeceğim."
+ },
+ "✅ Import complete. Messages read: {read} · new scores: {new}\nTotals here: scores {scores} · fails {fails} · crowns {crowns} · uncontended crowns {solo}\nSee `/leaderboard season:all`.": {
+  "ar": "✅ اكتمل الاستيراد. الرسائل المقروءة: {read} · النتائج الجديدة: {new}\nالمجموع هنا: النتائج {scores} · الإخفاقات {fails} · التيجان {crowns} · التيجان المنفردة {solo}\nانظر `/leaderboard season:all`.",
+  "es": "✅ Importación terminada. Mensajes leídos: {read} · resultados nuevos: {new}\nTotales aquí: resultados {scores} · fallos {fails} · coronas {crowns} · coronas en solitario {solo}\nMira `/leaderboard season:all`.",
+  "pt": "✅ Importação concluída. Mensagens lidas: {read} · resultados novos: {new}\nTotais aqui: resultados {scores} · falhas {fails} · coroas {crowns} · coroas sem empate {solo}\nVeja `/leaderboard season:all`.",
+  "fr": "✅ Importation terminée. Messages lus : {read} · nouveaux scores : {new}\nTotaux ici : scores {scores} · échecs {fails} · couronnes {crowns} · couronnes en solo {solo}\nVoir `/leaderboard season:all`.",
+  "de": "✅ Import abgeschlossen. Gelesene Nachrichten: {read} · neue Ergebnisse: {new}\nInsgesamt hier: Ergebnisse {scores} · nicht gelöst {fails} · Kronen {crowns} · alleinige Kronen {solo}\nSiehe `/leaderboard season:all`.",
+  "tr": "✅ Aktarım tamamlandı. Okunan mesaj: {read} · yeni sonuç: {new}\nBuradaki toplamlar: sonuç {scores} · bilinemeyen {fails} · taç {crowns} · tek başına taç {solo}\nBkz. `/leaderboard season:all`."
+ },
+ "✅ Saved.": {
+  "ar": "✅ حُفظ.",
+  "es": "✅ Guardado.",
+  "pt": "✅ Salvo.",
+  "fr": "✅ Enregistré.",
+  "de": "✅ Gespeichert.",
+  "tr": "✅ Kaydedildi."
+ },
+ "✅ {name} won · ➖ draw · ❌ {name} lost": {
+  "ar": "✅ فوز {name} · ➖ تعادل · ❌ خسارة {name}",
+  "es": "✅ ganó {name} · ➖ empate · ❌ perdió {name}",
+  "pt": "✅ {name} venceu · ➖ empate · ❌ {name} perdeu",
+  "fr": "✅ victoire de {name} · ➖ égalité · ❌ défaite de {name}",
+  "de": "✅ {name} gewann · ➖ unentschieden · ❌ {name} verlor",
+  "tr": "✅ {name} kazandı · ➖ berabere · ❌ {name} kaybetti"
+ },
+ "✨ Everyone got it in {n} or fewer.": {
+  "ar": "✨ الجميع وصل إلى الحل في {n} أو أقل.",
+  "es": "✨ Todos lo sacaron en {n} o menos.",
+  "pt": "✨ Todo mundo acertou em {n} ou menos.",
+  "fr": "✨ Tout le monde l'a trouvé en {n} ou moins.",
+  "de": "✨ Alle haben es in {n} oder weniger geschafft.",
+  "tr": "✨ Herkes {n} veya daha az tahminde bildi."
+ },
+ "❌ I can't post in {channel} yet. I need: {permissions}.": {
+  "ar": "❌ لا يمكنني النشر في {channel} بعد. أحتاج إلى: {permissions}.",
+  "es": "❌ Aún no puedo publicar en {channel}. Necesito: {permissions}.",
+  "pt": "❌ Ainda não consigo publicar em {channel}. Preciso de: {permissions}.",
+  "fr": "❌ Je ne peux pas encore publier dans {channel}. Il me faut : {permissions}.",
+  "de": "❌ In {channel} kann ich noch nicht posten. Ich brauche: {permissions}.",
+  "tr": "❌ Henüz {channel} kanalında paylaşım yapamıyorum. Gerekenler: {permissions}."
+ },
+ "❌ I don't know the timezone `{name}`. Start typing a city and pick one from the list, e.g. `Europe/London`.": {
+  "ar": "❌ لا أعرف المنطقة الزمنية `{name}`. اكتب اسم مدينة بالإنجليزية واختر من القائمة، مثل `Europe/London`.",
+  "es": "❌ No conozco la zona horaria `{name}`. Escribe una ciudad (en inglés) y elige de la lista, p. ej., `Europe/London`.",
+  "pt": "❌ Não conheço o fuso horário `{name}`. Digite uma cidade (em inglês) e escolha na lista, ex.: `Europe/London`.",
+  "fr": "❌ Je ne connais pas le fuseau horaire `{name}`. Tape une ville (en anglais) et choisis dans la liste, ex. : `Europe/London`.",
+  "de": "❌ Die Zeitzone `{name}` kenne ich nicht. Tippe eine Stadt (auf Englisch) ein und wähle aus der Liste, z. B. `Europe/London`.",
+  "tr": "❌ `{name}` saat dilimini tanımıyorum. Bir şehir adı (İngilizce) yazıp listeden seç, ör. `Europe/London`."
+ },
+ "❌ I need View Channel, Read Message History and Send Messages here to import.": {
+  "ar": "❌ أحتاج هنا إلى صلاحيات عرض القناة وقراءة سجل الرسائل وإرسال الرسائل كي أستورد.",
+  "es": "❌ Para importar necesito aquí los permisos Ver canal, Leer el historial de mensajes y Enviar mensajes.",
+  "pt": "❌ Para importar, preciso aqui das permissões Ver canal, Ver histórico de mensagens e Enviar mensagens.",
+  "fr": "❌ Pour importer, il me faut ici les permissions Voir le salon, Voir les anciens messages et Envoyer des messages.",
+  "de": "❌ Zum Importieren brauche ich hier die Rechte Kanal ansehen, Nachrichtenverlauf anzeigen und Nachrichten senden.",
+  "tr": "❌ Aktarım için burada Kanalı Gör, Mesaj Geçmişini Oku ve Mesaj Gönder izinlerine ihtiyacım var."
+ },
+ "❌ The import stopped early. Everything read so far is saved, and running `/import` again picks up the rest.": {
+  "ar": "❌ توقف الاستيراد مبكرًا. كل ما قُرئ حتى الآن محفوظ، وإعادة `/import` تُكمل الباقي.",
+  "es": "❌ La importación se detuvo antes de tiempo. Lo leído hasta ahora está guardado; usa `/import` otra vez para continuar.",
+  "pt": "❌ A importação parou antes do fim. O que já foi lido está salvo, e usar `/import` de novo continua o resto.",
+  "fr": "❌ L'importation s'est arrêtée trop tôt. Tout ce qui a été lu est enregistré ; relance `/import` pour la suite.",
+  "de": "❌ Der Import wurde vorzeitig beendet. Alles bisher Gelesene ist gespeichert, ein weiteres `/import` holt den Rest.",
+  "tr": "❌ Aktarım erken durdu. Şimdiye kadar okunanlar kaydedildi; `/import` komutunu yeniden çalıştırınca kalanı alınır."
+ },
+ "⬇️ Your Rank: #{rank} {name}": {
+  "ar": "⬇️ ترتيبك: #{rank} {name}",
+  "es": "⬇️ Tu puesto: #{rank} {name}",
+  "pt": "⬇️ Sua posição: #{rank} {name}",
+  "fr": "⬇️ Ton rang : #{rank} {name}",
+  "de": "⬇️ Dein Platz: #{rank} {name}",
+  "tr": "⬇️ Sıran: #{rank} {name}"
+ },
+ "🌍 Playing in another time zone?": {
+  "ar": "🌍 تلعب في منطقة زمنية أخرى؟",
+  "es": "🌍 ¿Juegas en otra zona horaria?",
+  "pt": "🌍 Joga em outro fuso horário?",
+  "fr": "🌍 Tu joues dans un autre fuseau horaire ?",
+  "de": "🌍 Du spielst in einer anderen Zeitzone?",
+  "tr": "🌍 Başka bir saat diliminde mi oynuyorsun?"
+ },
+ "🌍 Wordle #{number}: your group averaged **{group}**, the world **{world}**.": {
+  "ar": "🌍 Wordle #{number}: متوسط مجموعتكم **{group}** ومتوسط العالم **{world}**.",
+  "es": "🌍 Wordle #{number}: media de vuestro grupo **{group}**, del mundo **{world}**.",
+  "pt": "🌍 Wordle #{number}: média do seu grupo **{group}**, do mundo **{world}**.",
+  "fr": "🌍 Wordle #{number} : moyenne de votre groupe **{group}**, du monde **{world}**.",
+  "de": "🌍 Wordle #{number}: Schnitt eurer Gruppe **{group}**, der Welt **{world}**.",
+  "tr": "🌍 Wordle #{number}: grubunuzun ortalaması **{group}**, dünyanın **{world}**."
+ },
+ "🌍 Worldwide ({players}M players): {average} average, {solved}% solved it": {
+  "ar": "🌍 عالميًا ({players} مليون لاعب): المتوسط {average}، ونسبة من حلّه {solved}%",
+  "es": "🌍 En el mundo ({players} M de jugadores): media {average}, lo resolvió el {solved} %",
+  "pt": "🌍 No mundo ({players} mi de jogadores): média {average}, {solved}% resolveram",
+  "fr": "🌍 Dans le monde ({players} M de joueurs) : moyenne {average}, {solved} % l'ont trouvé",
+  "de": "🌍 Weltweit ({players} Mio. Spieler): Schnitt {average}, {solved} % haben es gelöst",
+  "tr": "🌍 Dünya genelinde ({players} milyon oyuncu): ortalama {average}, çözenler %{solved}"
+ },
+ "🌍 You vs the World": {
+  "ar": "🌍 أنت ضد العالم",
+  "es": "🌍 Tú contra el mundo",
+  "pt": "🌍 Você contra o mundo",
+  "fr": "🌍 Toi contre le monde",
+  "de": "🌍 Du gegen die Welt",
+  "tr": "🌍 Sen Dünyaya Karşı"
+ },
+ "🌍 {name} vs the World": {
+  "ar": "🌍 {name} ضد العالم",
+  "es": "🌍 {name} contra el mundo",
+  "pt": "🌍 {name} contra o mundo",
+  "fr": "🌍 {name} contre le monde",
+  "de": "🌍 {name} gegen die Welt",
+  "tr": "🌍 {name} Dünyaya Karşı"
+ },
+ "🎯 An upset: {name}, last in the standings, takes the crown alone.": {
+  "ar": "🎯 مفاجأة: {name} من ذيل الترتيب إلى تاج منفرد.",
+  "es": "🎯 Sorpresa: {name}, en el último puesto, se lleva la corona en solitario.",
+  "pt": "🎯 Zebra: {name}, na última posição, leva a coroa sem empate.",
+  "fr": "🎯 Surprise : {name}, en bas du classement, prend la couronne en solo.",
+  "de": "🎯 Überraschung: {name}, Letzter der Rangliste, holt sich allein die Krone.",
+  "tr": "🎯 Sürpriz: sıralamanın sonundaki {name} tacı tek başına kaptı."
+ },
+ "🎯 Commands": {
+  "ar": "🎯 الأوامر",
+  "es": "🎯 Comandos",
+  "pt": "🎯 Comandos",
+  "fr": "🎯 Commandes",
+  "de": "🎯 Befehle",
+  "tr": "🎯 Komutlar"
+ },
+ "🏅 Award Winners 🏅": {
+  "ar": "🏅 الفائزون بالجوائز 🏅",
+  "es": "🏅 Premiados 🏅",
+  "pt": "🏅 Premiados 🏅",
+  "fr": "🏅 Gagnants 🏅",
+  "de": "🏅 Ausgezeichnete 🏅",
+  "tr": "🏅 Ödül Kazananlar 🏅"
+ },
+ "🏅 {name}'s achievements": {
+  "ar": "🏅 إنجازات {name}",
+  "es": "🏅 Logros de {name}",
+  "pt": "🏅 Conquistas de {name}",
+  "fr": "🏅 Succès de {name}",
+  "de": "🏅 Erfolge von {name}",
+  "tr": "🏅 Başarımlar: {name}"
+ },
+ "🏅 {who} unlocked {emoji} **{name}**: {how}": {
+  "ar": "🏅 إنجاز جديد لـ {who}: {emoji} **{name}** ({how})",
+  "es": "🏅 Nuevo logro de {who}: {emoji} **{name}** ({how})",
+  "pt": "🏅 Nova conquista de {who}: {emoji} **{name}** ({how})",
+  "fr": "🏅 Nouveau succès pour {who} : {emoji} **{name}** ({how})",
+  "de": "🏅 Neuer Erfolg für {who}: {emoji} **{name}** ({how})",
+  "tr": "🏅 {who} yeni bir başarım açtı: {emoji} **{name}** ({how})"
+ },
+ "🏆 Award History 🏆": {
+  "ar": "🏆 سجل الجوائز 🏆",
+  "es": "🏆 Historial de premios 🏆",
+  "pt": "🏆 Histórico de prêmios 🏆",
+  "fr": "🏆 Historique des récompenses 🏆",
+  "de": "🏆 Alle Auszeichnungen 🏆",
+  "tr": "🏆 Ödül Geçmişi 🏆"
+ },
+ "🏆 Congratulations to {who} for taking **1st place in {month}** with an average of **{average}** over {games} games! 🎉": {
+  "ar": "🏆 مبروك {who}! **المركز الأول في {month}** بمتوسط **{average}**، المباريات: {games} 🎉",
+  "es": "🏆 ¡Enhorabuena, {who}! **Primer puesto de {month}** con una media de **{average}** en {games} partidas 🎉",
+  "pt": "🏆 Parabéns, {who}! **1º lugar de {month}** com média de **{average}** em {games} partidas 🎉",
+  "fr": "🏆 Bravo {who} ! **1re place de {month}** avec une moyenne de **{average}** sur {games} parties 🎉",
+  "de": "🏆 Glückwunsch, {who}! **Platz 1 im {month}** mit einem Schnitt von **{average}** in {games} Spielen 🎉",
+  "tr": "🏆 Tebrikler {who}! {games} oyunda **{average}** ortalamayla **{month} birincisi** 🎉"
+ },
+ "🏆 Congratulations to {who}, **Champion of {period}**, with a score of **{score}/100** over {games} games! 🎉": {
+  "ar": "🏆 مبروك {who}، **لقب البطولة: {period}**! النقاط **{score}/100**، المباريات: {games} 🎉",
+  "es": "🏆 ¡Enhorabuena, {who}! **Título de {period}** con una puntuación de **{score}/100** en {games} partidas 🎉",
+  "pt": "🏆 Parabéns, {who}! **Título de {period}** com pontuação de **{score}/100** em {games} partidas 🎉",
+  "fr": "🏆 Bravo {who} ! **Titre de champion {period}** avec un score de **{score}/100** sur {games} parties 🎉",
+  "de": "🏆 Glückwunsch, {who}! **Champion {period}** mit **{score}/100** Punkten in {games} Spielen 🎉",
+  "tr": "🏆 Tebrikler {who}! {games} oyunda **{score}/100** puanla **{period} şampiyonu** 🎉"
+ },
+ "🏆 Congratulations to {who}, **Champions of {period}**, with a score of **{score}/100**! 🎉": {
+  "ar": "🏆 مبروك {who}، **لقب مشترك: {period}**! النقاط **{score}/100** 🎉",
+  "es": "🏆 ¡Enhorabuena, {who}! **Título compartido de {period}** con una puntuación de **{score}/100** 🎉",
+  "pt": "🏆 Parabéns, {who}! **Título dividido de {period}** com pontuação de **{score}/100** 🎉",
+  "fr": "🏆 Bravo {who} ! **Titre partagé {period}** avec un score de **{score}/100** 🎉",
+  "de": "🏆 Glückwunsch, {who}! **Geteilter Titel {period}** mit **{score}/100** Punkten 🎉",
+  "tr": "🏆 Tebrikler {who}! **{score}/100** puanla **{period} ortak şampiyonları** 🎉"
+ },
+ "🏆 Monthly Winners 🏆": {
+  "ar": "🏆 أبطال الشهور 🏆",
+  "es": "🏆 Ganadores del mes 🏆",
+  "pt": "🏆 Vencedores do mês 🏆",
+  "fr": "🏆 Gagnants du mois 🏆",
+  "de": "🏆 Monatssieger 🏆",
+  "tr": "🏆 Ayın Birincileri 🏆"
+ },
+ "🏆 Wordle Leaderboard": {
+  "ar": "🏆 ترتيب Wordle",
+  "es": "🏆 Clasificación de Wordle",
+  "pt": "🏆 Ranking de Wordle",
+  "fr": "🏆 Classement Wordle",
+  "de": "🏆 Wordle-Rangliste",
+  "tr": "🏆 Wordle Sıralaması"
+ },
+ "🏆 {period} Awards 🏆": {
+  "ar": "🏆 جوائز {period} 🏆",
+  "es": "🏆 Premios: {period} 🏆",
+  "pt": "🏆 Prêmios: {period} 🏆",
+  "fr": "🏆 Récompenses : {period} 🏆",
+  "de": "🏆 Auszeichnungen: {period} 🏆",
+  "tr": "🏆 {period} Ödülleri 🏆"
+ },
+ "👑 Crown Leaderboard 👑": {
+  "ar": "👑 ترتيب التيجان 👑",
+  "es": "👑 Clasificación de coronas 👑",
+  "pt": "👑 Ranking de coroas 👑",
+  "fr": "👑 Classement des couronnes 👑",
+  "de": "👑 Kronen-Rangliste 👑",
+  "tr": "👑 Taç Sıralaması 👑"
+ },
+ "👑 Crownle Help": {
+  "ar": "👑 مساعدة Crownle",
+  "es": "👑 Ayuda de Crownle",
+  "pt": "👑 Ajuda do Crownle",
+  "fr": "👑 Aide de Crownle",
+  "de": "👑 Crownle-Hilfe",
+  "tr": "👑 Crownle Yardım"
+ },
+ "👑 Crownle is ready": {
+  "ar": "👑 أصبح Crownle جاهزًا",
+  "es": "👑 Crownle está listo",
+  "pt": "👑 O Crownle está pronto",
+  "fr": "👑 Crownle est prêt",
+  "de": "👑 Crownle ist bereit",
+  "tr": "👑 Crownle hazır"
+ },
+ "👑 No crown data for this range.": {
+  "ar": "👑 لا توجد تيجان لهذه الفترة.",
+  "es": "👑 No hay coronas en este periodo.",
+  "pt": "👑 Nenhuma coroa neste período.",
+  "fr": "👑 Aucune couronne sur cette période.",
+  "de": "👑 Keine Kronen in diesem Zeitraum.",
+  "tr": "👑 Bu dönemde taç yok."
+ },
+ "👑 {name} wins a first crown in {n} days.": {
+  "ar": "👑 تاج جديد لـ {name} بعد غياب، عدد أيامه: {n}.",
+  "es": "👑 {name} gana su primera corona en {n} días.",
+  "pt": "👑 {name} ganha a primeira coroa em {n} dias.",
+  "fr": "👑 Première couronne pour {name} depuis {n} jours.",
+  "de": "👑 {name} gewinnt die erste Krone seit {n} Tagen.",
+  "tr": "👑 {name} {n} gün sonra yeniden taç kazandı."
+ },
+ "👑 {name}: {n} crowns in a row.": {
+  "ar": "👑 {name}: تيجان متتالية، عددها {n}.",
+  "es": "👑 {name}: {n} coronas seguidas.",
+  "pt": "👑 {name}: {n} coroas seguidas.",
+  "fr": "👑 {name} : {n} couronnes d'affilée.",
+  "de": "👑 {name}: {n} Kronen in Folge.",
+  "tr": "👑 {name}: üst üste {n} taç."
+ },
+ "💀 No fails for this range.": {
+  "ar": "💀 لا إخفاقات في هذه الفترة.",
+  "es": "💀 No hay fallos en este periodo.",
+  "pt": "💀 Nenhuma falha neste período.",
+  "fr": "💀 Aucun échec sur cette période.",
+  "de": "💀 Keine Fehlschläge in diesem Zeitraum.",
+  "tr": "💀 Bu dönemde bilinemeyen yok."
+ },
+ "💀 Nobody solved this one.": {
+  "ar": "💀 لم يحل أحد هذا اللغز.",
+  "es": "💀 Nadie resolvió este.",
+  "pt": "💀 Ninguém resolveu este.",
+  "fr": "💀 Personne ne l'a trouvé.",
+  "de": "💀 Niemand hat es gelöst.",
+  "tr": "💀 Bunu kimse çözemedi."
+ },
+ "💀 Wordle Fails Leaderboard": {
+  "ar": "💀 ترتيب إخفاقات Wordle",
+  "es": "💀 Clasificación de fallos",
+  "pt": "💀 Ranking de falhas",
+  "fr": "💀 Classement des échecs",
+  "de": "💀 Rangliste der Fehlschläge",
+  "tr": "💀 Bilemeyenler Sıralaması"
+ },
+ "📅 No awards recorded yet.": {
+  "ar": "📅 لا جوائز مسجلة بعد.",
+  "es": "📅 Aún no hay premios.",
+  "pt": "📅 Ainda não há prêmios.",
+  "fr": "📅 Pas encore de récompenses.",
+  "de": "📅 Noch keine Auszeichnungen.",
+  "tr": "📅 Henüz ödül yok."
+ },
+ "📅 No legacy monthly winners recorded.": {
+  "ar": "📅 لا أبطال شهور مسجلين في الحقبة السابقة.",
+  "es": "📅 No hay ganadores mensuales de la era anterior.",
+  "pt": "📅 Nenhum vencedor mensal da era anterior.",
+  "fr": "📅 Aucun gagnant mensuel de l'ère précédente.",
+  "de": "📅 Keine Monatssieger aus der früheren Ära.",
+  "tr": "📅 Önceki döneme ait ayın birincisi yok."
+ },
+ "📅 No monthly winners recorded yet — the first lands at the start of next month.": {
+  "ar": "📅 لا أبطال شهور بعد — يُعلن الأول مطلع الشهر القادم.",
+  "es": "📅 Aún no hay ganadores mensuales — el primero llega al empezar el próximo mes.",
+  "pt": "📅 Ainda não há vencedores mensais — o primeiro sai no começo do próximo mês.",
+  "fr": "📅 Pas encore de gagnant mensuel — le premier arrive au début du mois prochain.",
+  "de": "📅 Noch keine Monatssieger — der erste steht Anfang nächsten Monats fest.",
+  "tr": "📅 Henüz ayın birincisi yok — ilki gelecek ayın başında açıklanır."
+ },
+ "📅 No monthly winners recorded.": {
+  "ar": "📅 لا أبطال شهور مسجلين.",
+  "es": "📅 No hay ganadores mensuales.",
+  "pt": "📅 Nenhum vencedor mensal.",
+  "fr": "📅 Aucun gagnant mensuel.",
+  "de": "📅 Keine Monatssieger vorhanden.",
+  "tr": "📅 Kayıtlı ayın birincisi yok."
+ },
+ "📅 No quarterly awards recorded yet — the first lands at the start of next quarter.": {
+  "ar": "📅 لا جوائز فصلية بعد — تُعلن الأولى مطلع الربع القادم.",
+  "es": "📅 Aún no hay premios trimestrales — los primeros llegan al empezar el próximo trimestre.",
+  "pt": "📅 Ainda não há prêmios trimestrais — os primeiros saem no começo do próximo trimestre.",
+  "fr": "📅 Pas encore de récompenses trimestrielles — les premières arrivent au début du prochain trimestre.",
+  "de": "📅 Noch keine Quartalsauszeichnungen — die ersten gibt es Anfang des nächsten Quartals.",
+  "tr": "📅 Henüz çeyrek ödülü yok — ilkleri gelecek çeyreğin başında açıklanır."
+ },
+ "📅 No yearly awards recorded yet — the first lands at the start of next year.": {
+  "ar": "📅 لا جوائز سنوية بعد — تُعلن الأولى مطلع السنة القادمة.",
+  "es": "📅 Aún no hay premios anuales — los primeros llegan al empezar el próximo año.",
+  "pt": "📅 Ainda não há prêmios anuais — os primeiros saem no começo do próximo ano.",
+  "fr": "📅 Pas encore de récompenses annuelles — les premières arrivent au début de l'année prochaine.",
+  "de": "📅 Noch keine Jahresauszeichnungen — die ersten gibt es Anfang nächsten Jahres.",
+  "tr": "📅 Henüz yıl ödülü yok — ilkleri gelecek yılın başında açıklanır."
+ },
+ "📈 {name} takes first place from {others}.": {
+  "ar": "📈 الصدارة الآن لـ {name} بدلًا من {others}.",
+  "es": "📈 {name} le quita el primer puesto a {others}.",
+  "pt": "📈 {name} toma o primeiro lugar de {others}.",
+  "fr": "📈 {name} prend la première place à {others}.",
+  "de": "📈 {name} übernimmt Platz 1 von {others}.",
+  "tr": "📈 Birincilik artık {name} oyuncusunda. Önceki: {others}."
+ },
+ "📊 Wordle Stats for {name}": {
+  "ar": "📊 إحصائيات Wordle: {name}",
+  "es": "📊 Estadísticas de Wordle de {name}",
+  "pt": "📊 Estatísticas de Wordle de {name}",
+  "fr": "📊 Statistiques Wordle de {name}",
+  "de": "📊 Wordle-Statistik von {name}",
+  "tr": "📊 Wordle İstatistikleri: {name}"
+ },
+ "📥 Added {n} result(s) from daily summaries that were waiting for your timezone.": {
+  "ar": "📥 أُضيفت نتائج من ملخصات كانت تنتظر منطقتك الزمنية، وعددها: {n}.",
+  "es": "📥 Resultados añadidos de resúmenes que esperaban tu zona horaria: {n}.",
+  "pt": "📥 Resultados adicionados de resumos que esperavam seu fuso horário: {n}.",
+  "fr": "📥 Résultats ajoutés depuis les résumés qui attendaient ton fuseau horaire : {n}.",
+  "de": "📥 Hinzugefügte Ergebnisse aus Übersichten, die auf deine Zeitzone gewartet haben: {n}.",
+  "tr": "📥 Saat dilimini bekleyen özetlerden eklenen sonuç: {n}."
+ },
+ "📥 Importing past Wordle results…": {
+  "ar": "📥 جارٍ استيراد نتائج Wordle السابقة…",
+  "es": "📥 Importando resultados antiguos de Wordle…",
+  "pt": "📥 Importando resultados antigos de Wordle…",
+  "fr": "📥 Importation des anciens résultats Wordle…",
+  "de": "📥 Alte Wordle-Ergebnisse werden importiert…",
+  "tr": "📥 Eski Wordle sonuçları aktarılıyor…"
+ },
+ "📥 Importing… messages read: {read} · new scores: {new}": {
+  "ar": "📥 جارٍ الاستيراد… الرسائل المقروءة: {read} · النتائج الجديدة: {new}",
+  "es": "📥 Importando… mensajes leídos: {read} · resultados nuevos: {new}",
+  "pt": "📥 Importando… mensagens lidas: {read} · resultados novos: {new}",
+  "fr": "📥 Importation… messages lus : {read} · nouveaux scores : {new}",
+  "de": "📥 Import läuft… gelesene Nachrichten: {read} · neue Ergebnisse: {new}",
+  "tr": "📥 Aktarılıyor… okunan mesaj: {read} · yeni sonuç: {new}"
+ },
+ "🔥 No streaks yet.": {
+  "ar": "🔥 لا سلاسل بعد.",
+  "es": "🔥 Aún no hay rachas.",
+  "pt": "🔥 Ainda não há sequências.",
+  "fr": "🔥 Pas encore de séries.",
+  "de": "🔥 Noch keine Serien.",
+  "tr": "🔥 Henüz seri yok."
+ },
+ "🔥 Top Streaks 🔥": {
+  "ar": "🔥 أطول السلاسل 🔥",
+  "es": "🔥 Mejores rachas 🔥",
+  "pt": "🔥 Maiores sequências 🔥",
+  "fr": "🔥 Meilleures séries 🔥",
+  "de": "🔥 Längste Serien 🔥",
+  "tr": "🔥 En Uzun Seriler 🔥"
+ },
+ "🔥 Your current streak is **{n}** Wordles in a row.": {
+  "ar": "🔥 سلسلتك الحالية من ألغاز Wordle المتتالية: **{n}**.",
+  "es": "🔥 Tu racha actual es de **{n}** Wordles seguidos.",
+  "pt": "🔥 Sua sequência atual é de **{n}** Wordles seguidos.",
+  "fr": "🔥 Ta série en cours est de **{n}** Wordle d'affilée.",
+  "de": "🔥 Deine aktuelle Serie: **{n}** Wordles in Folge.",
+  "tr": "🔥 Şu anki serin: üst üste **{n}** Wordle."
+ },
+ "🕛 I can't tell which day this summary is for until I know your timezone. Once an admin sets it with `/setup`, I'll add these results.": {
+  "ar": "🕛 لا يمكنني معرفة يوم هذا الملخص قبل معرفة منطقتكم الزمنية. حين يحددها مشرف عبر `/setup` سأضيف هذه النتائج.",
+  "es": "🕛 No puedo saber de qué día es este resumen sin conocer vuestra zona horaria. Cuando un admin la indique con `/setup`, añadiré estos resultados.",
+  "pt": "🕛 Não consigo saber de que dia é este resumo sem conhecer o fuso horário de vocês. Quando um admin definir com `/setup`, eu adiciono estes resultados.",
+  "fr": "🕛 Je ne peux pas savoir de quel jour est ce résumé sans connaître votre fuseau horaire. Dès qu'un admin l'indique avec `/setup`, j'ajoute ces résultats.",
+  "de": "🕛 Ohne eure Zeitzone weiß ich nicht, zu welchem Tag diese Übersicht gehört. Sobald ein Admin sie mit `/setup` einstellt, trage ich die Ergebnisse nach.",
+  "tr": "🕛 Saat diliminizi bilmeden bu özetin hangi güne ait olduğunu anlayamıyorum. Bir yönetici `/setup` ile ayarlayınca bu sonuçları eklerim."
+ },
+ "🗑️ Deleted {n} record(s) of yours from this server.": {
+  "ar": "🗑️ حُذفت سجلاتك من هذا السيرفر، وعددها: {n}.",
+  "es": "🗑️ Registros tuyos borrados de este servidor: {n}.",
+  "pt": "🗑️ Registros seus apagados deste servidor: {n}.",
+  "fr": "🗑️ Enregistrements supprimés de ce serveur te concernant : {n}.",
+  "de": "🗑️ Von diesem Server gelöschte Einträge von dir: {n}.",
+  "tr": "🗑️ Bu sunucudan silinen kaydın: {n}."
+ },
+ "🚫 Banned Users": {
+  "ar": "🚫 الأعضاء المستبعدون",
+  "es": "🚫 Personas excluidas",
+  "pt": "🚫 Pessoas excluídas",
+  "fr": "🚫 Personnes exclues",
+  "de": "🚫 Ausgeschlossene Personen",
+  "tr": "🚫 Çıkarılan Kişiler"
+ },
+ "🚫 No users are currently banned.": {
+  "ar": "🚫 لا يوجد أعضاء مستبعدون حاليًا.",
+  "es": "🚫 Ahora mismo no hay nadie excluido.",
+  "pt": "🚫 Ninguém está excluído no momento.",
+  "fr": "🚫 Personne n'est exclu actuellement.",
+  "de": "🚫 Zurzeit ist niemand ausgeschlossen.",
+  "tr": "🚫 Şu anda çıkarılmış kimse yok."
+ },
+ "🛠️ Admin Tools": {
+  "ar": "🛠️ أدوات المشرفين",
+  "es": "🛠️ Herramientas de admin",
+  "pt": "🛠️ Ferramentas de admin",
+  "fr": "🛠️ Outils d'admin",
+  "de": "🛠️ Admin-Werkzeuge",
+  "tr": "🛠️ Yönetici Araçları"
+ },
+ "🤖 Automatic Features": {
+  "ar": "🤖 ميزات تلقائية",
+  "es": "🤖 Funciones automáticas",
+  "pt": "🤖 Recursos automáticos",
+  "fr": "🤖 Fonctions automatiques",
+  "de": "🤖 Automatische Funktionen",
+  "tr": "🤖 Otomatik Özellikler"
+ },
+ "🥇 No uncontended data for this range.": {
+  "ar": "🥇 لا تيجان منفردة في هذه الفترة.",
+  "es": "🥇 No hay coronas en solitario en este periodo.",
+  "pt": "🥇 Nenhuma coroa sem empate neste período.",
+  "fr": "🥇 Aucune couronne en solo sur cette période.",
+  "de": "🥇 Keine alleinigen Kronen in diesem Zeitraum.",
+  "tr": "🥇 Bu dönemde tek başına kazanılan taç yok."
+ },
+ "🥇 Uncontended Leaderboard 🥇": {
+  "ar": "🥇 ترتيب التيجان المنفردة 🥇",
+  "es": "🥇 Coronas en solitario 🥇",
+  "pt": "🥇 Coroas sem empate 🥇",
+  "fr": "🥇 Couronnes en solo 🥇",
+  "de": "🥇 Alleinige Kronen 🥇",
+  "tr": "🥇 Tek Başına Taçlar 🥇"
+ },
+ "🪞 You'd draw every time. Pick someone else.": {
+  "ar": "🪞 ستتعادل مع نفسك في كل مرة. اختر شخصًا آخر.",
+  "es": "🪞 Empatarías siempre. Elige a otra persona.",
+  "pt": "🪞 Ia dar empate sempre. Escolha outra pessoa.",
+  "fr": "🪞 Tu ferais égalité à chaque fois. Choisis quelqu'un d'autre.",
+  "de": "🪞 Du würdest jedes Mal unentschieden spielen. Wähle jemand anderen.",
+  "tr": "🪞 Hep berabere kalırsın. Başka birini seç."
+ }
+}

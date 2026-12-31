@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from utils.guild_context import current
+from utils.i18n import t
 from utils.parsing import late_tip
 
 
@@ -17,7 +18,7 @@ def _signature(command) -> str:
     params = " ".join(f"[{p.name}]" for p in command.parameters if not p.required)
     required = " ".join(f"<{p.name}>" for p in command.parameters if p.required)
     head = " ".join(x for x in (f"/{command.name}", required, params) if x)
-    return f"{head} – {command.description}"
+    return f"{head} – {t(command.description)}"
 
 
 def _command_lines(tree, admin: bool):
@@ -64,44 +65,45 @@ class HelpCog(commands.Cog):
         # Generated from the live command tree so it can never drift from the
         # commands actually registered, the way the old hardcoded list did.
         embed = discord.Embed(
-            title="👑 Crownle Help",
-            description="Leaderboards, streaks, crowns and awards for your daily Wordle:",
+            title=t("👑 Crownle Help"),
+            description=t("Leaderboards, streaks, crowns and awards for your daily Wordle:"),
             color=0x7289da,
         )
 
         add_lines_field(
-            embed, "🎯 Commands",
+            embed, t("🎯 Commands"),
             _command_lines(self.bot.tree, admin=False),
-            footer=(
-                "\n*season: `current` (this quarter, default) or `all` (full era)*\n"
+            footer="\n" + t(
+                "*season: `current` (this quarter, default) or `all` (full era)*\n"
                 "*era: `current` (default), `legacy` (before this server's current "
-                "era, if it has one) or `combined` (both together)*"
-            ),
+                "era, if it has one) or `combined` (both together)*"),
         )
 
-        embed.add_field(name="🌍 Playing in another time zone?", value=late_tip(), inline=False)
+        embed.add_field(name=t("🌍 Playing in another time zone?"), value=late_tip(), inline=False)
 
-        pasted = "• Reads pasted results (`Wordle 1,234 3/6`)\n" if current().allow_paste else ""
+        pasted = t("• Reads pasted results (`Wordle 1,234 3/6`)") + "\n" if current().allow_paste else ""
         embed.add_field(
-            name="🤖 Automatic Features",
+            name=t("🤖 Automatic Features"),
             value=(
-                "• Reads the official Wordle app's daily summaries and shares\n"
-                f"{pasted}"
-                "• Tracks 👑 crowns (first-place finishes)\n"
-                "• Tracks 🥇 uncontested crowns (solo first-place)\n"
-                "• Posts the leaderboard and awards (see `/setup`)\n"
-                "• Leaderboards reset each quarter; past seasons stay queryable"
+                t("• Reads the official Wordle app's daily summaries and shares") + "\n" + pasted
+                + t("• Tracks 👑 crowns (first-place finishes)\n"
+                    "• Tracks 🥇 uncontested crowns (solo first-place)\n"
+                    "• Posts the leaderboard and awards (see `/setup`)\n"
+                    "• Leaderboards reset each quarter; past seasons stay queryable")
             ),
             inline=False,
         )
 
-        admin_lines = _command_lines(self.bot.tree, admin=True)
-        if admin_lines:
-            add_lines_field(embed, "🛠️ Admin Tools", admin_lines)
-
-        embed.set_footer(text="Good luck 👍 · Not affiliated with The New York Times")
-
+        embed.set_footer(text=t("Good luck 👍 · Not affiliated with The New York Times"))
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+        # On its own: only admins can use these, and the two lists together outgrow the
+        # 6000 characters Discord allows in one message.
+        admin_lines = _command_lines(self.bot.tree, admin=True)
+        if admin_lines and interaction.permissions.manage_guild:
+            tools = discord.Embed(color=0x7289da)
+            add_lines_field(tools, t("🛠️ Admin Tools"), admin_lines)
+            await interaction.followup.send(embed=tools, ephemeral=True)
 
 
 async def setup(bot):

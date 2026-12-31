@@ -143,7 +143,7 @@ class World:
         assert await migrate(conn, HOME) == [
             "000_baseline.sql", "001_multi_guild.sql", "002_summary_channel.sql",
             "003_shared_awards.sql", "004_worldwide_results.sql",
-            "005_puzzle_results.sql"]
+            "005_puzzle_results.sql", "006_language.sql"]
         assert await migrate(conn) == [], "running it again must do nothing"
         await conn.close()
 
@@ -240,7 +240,7 @@ async def check_same_player_same_puzzle_two_servers(w):
     with gc.using(await gc.get_settings(w.pool, A)):
         board = await generate_leaderboard_embed(w.bot, season="all")
         crowns, _ = await generate_count_board_embed(
-            w.bot, "crowns", "t", "c", 0, "none", dict(season="all"), guild=w.a)
+            w.bot, "crowns", "t", ("{n} c", "{n} c"), 0, "none", dict(season="all"), guild=w.a)
     text = str(board.to_dict()) + str(crowns.to_dict())
     assert "Sam" in text and "Alex" in text and "Kim" not in text and "Sam in B" not in text
     # Balanced: exactly one board, and no "personal best" for a first ever game.

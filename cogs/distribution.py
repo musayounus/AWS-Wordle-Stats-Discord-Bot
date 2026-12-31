@@ -6,6 +6,8 @@ from discord import app_commands
 from discord.ext import commands
 
 from utils.admin_helpers import NOT_VOIDED_SQL
+from utils.guild_context import current_language
+from utils.i18n import t
 from utils.leaderboard import FAIL_PENALTY
 from utils.range_filters import (
     MONTH_CHOICES, ERA_CHOICES, QUARTER_CHOICES, SEASON_CHOICES,
@@ -23,7 +25,8 @@ PEAK = "#e0a526"
 FAIL = "#c2476b"
 
 
-def render_distribution(counts, title, subtitle=None, world=None):
+def render_distribution(counts, title, subtitle=None, world=None,
+                        world_label="the world, on the same puzzles"):
     """PNG bytes of a guess distribution chart.
 
     `counts` maps attempts (1-6, None for X) to a game count; missing keys are 0.
@@ -47,7 +50,7 @@ def render_distribution(counts, title, subtitle=None, world=None):
 
     fig = Figure(figsize=(8, 4.5), dpi=100, facecolor=BACKGROUND)
     FigureCanvasAgg(fig)
-    heading = fig.text(0.5, 0.93, title.upper(), ha="center", va="center",
+    heading = fig.text(0.5, 0.93, title, ha="center", va="center",
                        color="white", fontsize=16, fontweight="bold")
     # A 32-char display name plus window and "Legacy" can overflow at 16pt, and
     # glyph widths vary too much to guess from len(), so measure and shrink.
@@ -80,7 +83,7 @@ def render_distribution(counts, title, subtitle=None, world=None):
     if marks:
         ax.vlines(marks, [i - 0.42 for i in range(len(ROWS))],
                   [i + 0.42 for i in range(len(ROWS))], color=WORLD, linewidth=3)
-        fig.text(0.96, 0.06, "┃ the world, on the same puzzles", ha="right", va="center",
+        fig.text(0.96, 0.06, f"┃ {world_label}", ha="right", va="center",
                  color=WORLD, fontsize=11)
 
     buf = BytesIO()
@@ -133,7 +136,7 @@ class DistributionCog(commands.Cog):
 
         async with self.bot.pg_pool.acquire() as conn:
             if user and await conn.fetchval("SELECT 1 FROM banned_users WHERE user_id = $1", user.id):
-                await interaction.followup.send("⛔ This user is banned from leaderboards.")
+                await interaction.followup.send(t("⛔ This user is banned from leaderboards."))
                 return
             rows = await conn.fetch(
                 f"SELECT s.attempts, COUNT(*) AS n FROM scores s {where} GROUP BY s.attempts", *args,
@@ -147,16 +150,16 @@ class DistributionCog(commands.Cog):
             )
 
         if not rows:
-            await interaction.followup.send("No scores yet for this range.")
+            await interaction.followup.send(t("No scores yet for this range."))
             return
 
         counts = {r["attempts"]: r["n"] for r in rows}
         total = sum(counts.values())
         avg = sum((k or FAIL_PENALTY) * n for k, n in counts.items()) / total
 
-        window = window_suffix or "All Time"
-        heading = ["Solve Distribution", window]
-        title = f"📊 Solve Distribution ({window})"
+        window = window_suffix or t("All Time")
+        heading = [t("Solve Distribution"), window]
+        title = "📊 " + t("Solve Distribution") + f" ({window})"
         if user:
             heading.append(user.display_name)
             title += f" — {user.display_name}"
@@ -166,17 +169,26 @@ class DistributionCog(commands.Cog):
 
         # Shown twice on purpose: in the image so it survives being saved or
         # shared, and as embed text so screen readers and search can reach it.
-        summary = f"{total} game{"" if total == 1 else "s"} · avg {avg:.2f}"
+        parts = [t("1 game") if total == 1 else t("{n} games", n=total),
+                 t("avg {average}", average=f"{avg:.2f}")]
         if not user:
-            summary += f" · {players} player{"" if players == 1 else "s"}"
+            parts.append(t("1 player") if players == 1 else t("{n} players", n=players))
+        summary = " · ".join(parts)
 
         world = None
         if world_row["g1"] is not None:
             world = {n: float(world_row[f"g{n}"]) for n in range(1, 7)}
             world[None] = max(0.0, 1 - sum(world.values()))
 
+        # The chart's text renderer can't join Arabic letters, so there the picture has
+        # numbers alone. The same words are in the message around it.
+        drawable = current_language() != "ar"
+        headline = " · ".join(heading) if drawable else user.display_name if user else ""
         png = await asyncio.to_thread(
-            render_distribution, counts, " · ".join(heading), summary, world,
+            render_distribution, counts,
+            headline.upper() if current_language() == "en" else headline,
+            summary if drawable else None, world,
+            t("the world, on the same puzzles") if drawable else "",
         )
 
         embed = discord.Embed(

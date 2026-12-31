@@ -12,6 +12,7 @@ from utils.admin_helpers import (
     wordle_date_for_number,
 )
 from utils.guild_context import current, enter_guild, guild_lock
+from utils.i18n import t
 from utils.parsing import (
     SUMMARY_HEADER,
     award_missing_crowns,
@@ -51,7 +52,8 @@ async def import_history(bot, channel, progress=None):
         seen += 1
         if progress is not None and seen % PROGRESS_EVERY == 0:
             try:
-                await progress.edit(content=f"📥 Importing… messages read: {seen:,} · new scores: {added:,}")
+                await progress.edit(content=t(
+                    "📥 Importing… messages read: {read} · new scores: {new}", read=f"{seen:,}", new=f"{added:,}"))
             except discord.HTTPException:
                 pass
 
@@ -102,16 +104,19 @@ async def import_history(bot, channel, progress=None):
         totals = [await conn.fetchval(f"SELECT COUNT(*) FROM {t}")
                   for t in ("scores", "fails", "crowns", "uncontended_crowns")]
 
-    text = (
-        f"✅ Import complete. Messages read: {seen:,} · new scores: {added:,}\n"
-        "Totals here: scores {:,} · fails {:,} · crowns {:,} · uncontended crowns {:,}\n"
-        "See `/leaderboard season:all`.".format(*totals)
-    )
+    scores, fails, crowns, solo = (f"{n:,}" for n in totals)
+    text = t(
+        "✅ Import complete. Messages read: {read} · new scores: {new}\n"
+        "Totals here: scores {scores} · fails {fails} · crowns {crowns} · uncontended crowns {solo}\n"
+        "See `/leaderboard season:all`.", read=f"{seen:,}", new=f"{added:,}",
+        scores=scores, fails=fails, crowns=crowns, solo=solo)
     if rejected:
-        text += f"\nSkipped {rejected:,} pasted result(s) that didn't match the day they were posted."
+        text += "\n" + t("Skipped {n} pasted result(s) that didn't match the day they were posted.",
+                         n=f"{rejected:,}")
     if None in retried:
-        text += (f"\nLeft out {retried.count(None):,} daily summaries that could belong to two different "
-                 "days. Set your timezone with `/setup`, then run `/import` again to add them.")
+        text += "\n" + t("Left out {n} daily summaries that could belong to two different "
+                         "days. Set your timezone with `/setup`, then run `/import` again to add them.",
+                         n=f"{retried.count(None):,}")
     return text
 
 class _ResetConfirmView(discord.ui.View):
@@ -353,32 +358,32 @@ class AdminCog(commands.Cog):
         perms = channel.permissions_for(interaction.guild.me)
         if not (perms.view_channel and perms.read_message_history and perms.send_messages):
             await interaction.response.send_message(
-                "❌ I need View Channel, Read Message History and Send Messages here to import.",
+                t("❌ I need View Channel, Read Message History and Send Messages here to import."),
                 ephemeral=True)
             return
         if interaction.guild_id in self._importing:
             await interaction.response.send_message(
-                "⏳ An import is already running in this server.", ephemeral=True)
+                t("⏳ An import is already running in this server."), ephemeral=True)
             return
         if len(self._importing) >= MAX_IMPORTS:
             await interaction.response.send_message(
-                "⏳ I'm busy importing for other servers. Please try again in a few minutes.",
+                t("⏳ I'm busy importing for other servers. Please try again in a few minutes."),
                 ephemeral=True)
             return
 
         self._importing.add(interaction.guild_id)
         try:
             await interaction.response.send_message(
-                "⏳ Reading this channel's history. I'll post the result here.", ephemeral=True)
+                t("⏳ Reading this channel's history. I'll post the result here."), ephemeral=True)
             # An ordinary message, because the reply to a command can only be edited
             # for 15 minutes and a long history takes longer than that.
-            progress = await channel.send("📥 Importing past Wordle results…")
+            progress = await channel.send(t("📥 Importing past Wordle results…"))
             try:
                 summary = await import_history(self.bot, channel, progress)
             except Exception:
                 print(f"❌ Import failed:\n{traceback.format_exc()}", flush=True)
-                summary = ("❌ The import stopped early. Everything read so far is saved, "
-                           "and running `/import` again picks up the rest.")
+                summary = t("❌ The import stopped early. Everything read so far is saved, "
+                            "and running `/import` again picks up the rest.")
             await safe_send(channel, summary)
         finally:
             self._importing.discard(interaction.guild_id)
