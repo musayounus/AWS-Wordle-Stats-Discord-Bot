@@ -545,7 +545,8 @@ async def check_an_open_puzzles_answer_stays_secret(w):
                         "INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
                         "VALUES ($1, 'P', $2, $3, NULL)", [(u, n, d) for u in range(1, 9)])
                     won = await awards.compute_awards(c, d, d + datetime.timedelta(days=1), 1)
-                    assert ("CRANE" in won["hardest"][0]["detail"]) == word, won["hardest"]
+                    for award in ("hardest", "solve"):
+                        assert ("CRANE" in won[award][0]["detail"]) == word, won[award]
     finally:
         awards.fetch_answer = real
 

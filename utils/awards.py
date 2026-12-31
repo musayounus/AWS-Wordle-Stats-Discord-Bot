@@ -19,6 +19,7 @@ A tie is shared: everyone level on the figure an award announces wins it.
 Every query is scoped to the current era, excludes banned users, and honours
 voided wordles, matching the rest of the leaderboards.
 """
+import asyncio
 import datetime
 import math
 import re
@@ -498,9 +499,13 @@ async def compute_awards(conn, start, end, min_games):
     award("uncontended", await most_uncontended(conn, start, end), "metric",
           lambda w: f"{w['metric']} uncontended crowns")
 
-    award("solve", await best_solve(conn, start, end), "metric", lambda w: (
-        f"{'X' if w['attempts'] is None else w['attempts']}/6 on Wordle "
-        f"#{w['wordle_number']} ({w['date']}) — the rest of the group averaged "
+    solves = await best_solve(conn, start, end)
+    # Only for the ones there is room to name, however many tied.
+    days = list(dict.fromkeys(w["wordle_number"] for w in solves))[:MAX_NAMED]
+    labels = dict(zip(days, await asyncio.gather(*map(answer_label, days))))
+    award("solve", solves, "metric", lambda w: (
+        f"{'X' if w['attempts'] is None else w['attempts']}/6 on "
+        f"{labels.get(w['wordle_number'], wordle_label(w['wordle_number']))} ({w['date']}) — the rest of the group averaged "
         f"{w['others_avg']} across {w['others']} players"))
 
     award("champion", await champion(conn, start, end, min_games), "score", lambda w: (
@@ -537,13 +542,10 @@ async def compute_awards(conn, start, end, min_games):
 
     hard = await hardest_wordle(conn, start, end)
     if hard is not None:
-        # A period can end here while its last puzzle is still open further west.
-        over = hard["wordle_number"] < open_puzzles()[0]
-        answer = await fetch_answer(hard["wordle_number"]) if over else None
         awards["hardest"] = [{
             "user_id": None, "username": None,
             "metric": hard["metric"], "games_played": hard["players"],
-            "detail": (f"{wordle_label(hard['wordle_number'], answer)} "
+            "detail": (f"{await answer_label(hard['wordle_number'])} "
                        f"({hard['date']}) — the group "
                        f"averaged {hard['metric']} with {hard['fails']} fails "
                        f"across {hard['players']} players"),
@@ -555,7 +557,7 @@ async def compute_awards(conn, start, end, min_games):
 async def fetch_answer(wordle_number):
     """The day's answer from the NYT's public Wordle feed, or None.
 
-    Only decoration for the Hardest Wordle award, so any failure (network,
+    Only decoration for the awards that name a puzzle, so any failure (network,
     timeout, unexpected payload) quietly falls back to no word.
     """
     day = wordle_date_for_number(wordle_number)
@@ -579,6 +581,13 @@ def wordle_label(wordle_number, answer=None):
     """`Wordle #1888 · MURKY`, or just the number when the word is unknown."""
     base = f"Wordle #{wordle_number}"
     return f"{base} · {answer}" if answer else base
+
+
+async def answer_label(wordle_number):
+    """The label with its answer, unless someone, somewhere can still be playing it:
+    a period can end here while its last puzzle is open further west."""
+    over = wordle_number < open_puzzles()[0]
+    return wordle_label(wordle_number, await fetch_answer(wordle_number) if over else None)
 
 
 async def record_awards(conn, period_type, year, period, awards):
