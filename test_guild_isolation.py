@@ -8,6 +8,7 @@ and drops them afterwards. Skipped when TEST_ADMIN_DSN is not set.
 import asyncio
 import datetime
 import os
+import re
 import sys
 import types
 from urllib.parse import urlsplit, urlunsplit
@@ -16,17 +17,20 @@ from zoneinfo import ZoneInfo
 import asyncpg
 
 import config
+from cogs.achievements import AchievementsCog
 from cogs.admin import import_history
 from cogs.distribution import DistributionCog
 from cogs.events import EventsCog
 from cogs.help import HelpCog
 from cogs.leaderboard import LeaderboardCog
+from cogs.period_awards import PeriodAwardsCog
 from cogs.puzzle import PuzzleCog
 from cogs.server import ServerCog, purge_departed_guilds
 from cogs.streaks import StreaksCog
+from cogs.versus import VersusCog
 from db.migrate import MIGRATIONS, migrate
 from db.pool import bind_guild
-from utils import awards, guild_context as gc, worldwide
+from utils import achievements, awards, guild_context as gc, worldwide
 from utils.admin_helpers import open_puzzles, wordle_date_for_number
 from utils.guild_data import GUILD_TABLES, delete_guild, delete_player
 from utils.leaderboard import generate_count_board_embed, generate_leaderboard_embed
@@ -565,6 +569,127 @@ async def check_the_world_comparison(w):
             assert "🌍" not in str(reply.to_dict()), reply.to_dict()
     finally:
         worldwide.download, worldwide._last_try = real, None
+
+
+async def check_rivals_and_achievements_stay_in_their_server(w):
+    """Sam always beats Alex here, and always loses to them next door."""
+    here, there = Guild(2525, [user(SAM, "Sam"), user(ALEX, "Alex")]), Guild(2626)
+    async with w.pool.acquire() as c:
+        await worldwide.results(c, TODAY - 1)       # an earlier check emptied our copy
+    day = TODAY - 40
+    for gid, sams in ((here.id, 3), (there.id, 5)):
+        with gc.using(await gc.get_settings(w.pool, gid)):
+            async with w.pool.acquire() as c:
+                await c.executemany(
+                    "INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES ($1, $2, $3, $4, $5)",
+                    [(uid, name, day + k, wordle_date_for_number(day + k), n)
+                     for uid, name, n in ((SAM, "Sam", sams), (ALEX, "Alex", 4), (KIM, "Kim", 3))
+                     for k in range(12 if uid != KIM else 9)])
+
+    async def ask(guild, cog, command, *args):
+        i = Interaction(guild.id)
+        i.user, i.guild = user(SAM, "Sam"), guild
+        with gc.using(await gc.get_settings(w.pool, guild.id)):
+            await command.callback(cog(w.bot), i, *args)
+        return i.replies[-1]
+
+    # Kim is level with Sam here, but nine puzzles are too few for a rival nobody picked.
+    e = await ask(here, VersusCog, VersusCog.versus)
+    assert "Sam vs Alex" in e.title and "**Sam** leads **12–0**" in e.description, e.to_dict()
+    e = await ask(here, VersusCog, VersusCog.versus, user(KIM, "Kim"))
+    assert "All square at **0–0**" in e.description and "Draws: 9" in e.description, e.to_dict()
+    e = await ask(there, VersusCog, VersusCog.versus, user(ALEX, "Alex"))
+    assert "**Alex** leads **12–0**" in e.description, e.to_dict()
+    assert "same puzzle yet" in await ask(here, VersusCog, VersusCog.versus, user(77, "New"))
+    assert "yourself" not in await ask(here, VersusCog, VersusCog.versus, user(SAM, "Sam"))
+
+    # The world averages 4.6 in these tests: beaten five times running here, never there.
+    e = await ask(here, AchievementsCog, AchievementsCog.achievements)
+    assert "🌍 **World Class**" in e.description and "🌱 **Regular**" in e.description, e.description
+    e = await ask(there, AchievementsCog, AchievementsCog.achievements)
+    assert "🔒 **World Class**" in e.description and "(0/5)" in e.description, e.description
+
+    async with w.pool.acquire() as c:
+        assert not (await achievements.for_players(c, [SAM]))[SAM][0], "no server, no results"
+    with gc.using(await gc.get_settings(w.pool, here.id)):
+        async with w.pool.acquire() as c:
+            await c.execute("INSERT INTO banned_users (user_id, username) VALUES ($1, 'Alex')", ALEX)
+    assert "same puzzle yet" in await ask(here, VersusCog, VersusCog.versus, user(ALEX, "Alex"))
+
+
+async def check_the_daily_post_tells_what_happened(w):
+    """Ten days of Sam winning alone, then Alex ends it."""
+    # A Tuesday in mid-season, so no new week's board or award lands on the days checked.
+    first = (datetime.date(2026, 11, 3) - datetime.date(2021, 6, 19)).days
+
+    async def play(gid, mode):
+        g, ch = Guild(gid, [user(SAM, "Sam"), user(ALEX, "Alex")]), Channel(gid)
+        await gc.update_settings(w.pool, gid, timezone="Asia/Riyadh", post_mode=mode)
+        said = []
+        for i in range(11):
+            best, other = (ALEX, SAM) if i == 10 else (SAM, ALEX)
+            ch.sent.clear()
+            await w.events.on_message(summary(g, ch, [f"👑 4/6: <@{best}>", f"5/6: <@{other}>"], i + 1,
+                                              wall("Asia/Riyadh", first + i + 1, 0, 5)))
+            said.append("\n".join(m if isinstance(m, str) else str(m.title) + "\n".join(f.value for f in m.fields)
+                                  for m in ch.sent))
+        return said
+
+    days = await play(2727, "balanced")
+    assert "**Sam** unlocked 👑 **First Crown**" in days[0], days[0]
+    assert "**Sam** unlocked 🎩 **Hat-Trick**" in days[2] and "First Crown" not in days[2], days[2]
+    assert "👑 **Sam**: 4 crowns in a row." in days[3], days[3]
+    assert "Hat-Trick" not in days[3], "announced on its own day only"
+    assert "**Sam**'s crown run is over after 10 days, ended by **Alex**." in days[10], days[10]
+    assert all("🌍" in d for d in days), "the world comparison is still there"
+    # Lively servers get it on days without a board too, and quiet ones never.
+    lively = await play(2828, "lively")
+    assert "Leaderboard" not in lively[3] and "4 crowns in a row" in lively[3], lively[3]
+    assert not any(await play(2929, "quiet"))
+
+
+async def check_each_server_speaks_its_own_language(w):
+    g, ch = Guild(3030, [user(SAM, "Sam"), user(ALEX, "Alex")]), Channel(30)
+    first, last = ((datetime.date(2026, m, d) - datetime.date(2021, 6, 19)).days
+                   for m, d in ((10, 1), (12, 31)))
+    english = Guild(3131, g.members), Channel(31)
+    for guild, channel, code in ((g, ch, "ar"), (*english, "en")):
+        await gc.update_settings(w.pool, guild.id, timezone="Asia/Riyadh")
+        await gc.enter_guild(w.pool, guild.id)
+        it = Interaction(guild.id)
+        await ServerCog.setup_command.callback(
+            ServerCog(w.bot), it, language=types.SimpleNamespace(value=code))
+        assert ("حُفظ" in str(it.replies)) == (code == "ar"), it.replies
+        with gc.using(await gc.get_settings(w.pool, guild.id)):
+            async with w.pool.acquire() as c:
+                await c.executemany(
+                    "INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES ($1, $2, $3, $4, $5)",
+                    [(uid, name, k, wordle_date_for_number(k), n)
+                     for uid, name, n in ((SAM, "Sam", 3), (ALEX, "Alex", 4)) for k in range(first, last)])
+
+    # Both at once, as when midnight reaches them.
+    await asyncio.gather(*(asyncio.create_task(w.events.on_message(summary(
+        guild, channel, [f"👑 3/6: <@{SAM}>", f"4/6: <@{ALEX}>"], 92, wall("Asia/Riyadh", last + 1, 0, 5),
+        wall("Asia/Riyadh", last, 15)))) for guild, channel in ((g, ch), english)))
+
+    def words(channel):
+        return "\n".join(m if isinstance(m, str) else "\n".join(
+            [m.title or "", m.description or "", *(f.name + "\n" + f.value for f in m.fields),
+             m.footer.text or ""]) for m in channel.sent)
+
+    arabic = words(ch)
+    left = {x for x in re.findall(r"[A-Za-z]{2,}", re.sub(r"`[^`]*`", "", arabic))}
+    assert left <= {"Wordle", "Sam", "Alex", "CRANE"}, f"still in English: {left}"
+    assert "🏆 جوائز" in arabic and "ديسمبر 2026" in arabic, arabic
+    assert "🏆 Q4 2026 Awards 🏆" in words(english[1]) and not re.search("[ء-ي]", words(english[1]))
+
+    # Saved awards are read back in it too, details included.
+    for guild, name in ((g, "البطل"), (english[0], "🏆 Champion")):
+        i = Interaction(guild.id)
+        i.guild = guild
+        with gc.using(await gc.get_settings(w.pool, guild.id)):
+            await PeriodAwardsCog.award_history.callback(PeriodAwardsCog(w.bot), i)
+        assert any(name in f.name for f in i.replies[-1].fields), i.replies[-1].to_dict()
 
 
 async def check_past_streak_ties_are_credited(w):
