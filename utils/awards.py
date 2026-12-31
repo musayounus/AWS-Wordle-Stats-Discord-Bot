@@ -14,6 +14,8 @@ summary of the next one:
   best_month   — strongest calendar month inside the period
   hardest      — the day the group collectively struggled most (no player)
 
+A tie is shared: everyone level on the figure an award announces wins it.
+
 Every query is scoped to the current era, excludes banned users, and honours
 voided wordles, matching the rest of the leaderboards.
 """
@@ -106,19 +108,27 @@ def _scope(alias="s"):
     )
 
 
+def _one_each(rows):
+    """The first row for each player, for awards one player can tie with themselves."""
+    first = {}
+    for r in rows:
+        first.setdefault(r["user_id"], r)
+    return list(first.values())
+
+
 async def best_average(conn, start, end, min_games):
     """Lowest average over the period, subject to the games floor."""
-    return await conn.fetchrow(
+    return await conn.fetch(
         f"""
-        SELECT s.user_id, MAX(s.username) AS username,
+        SELECT * FROM (SELECT s.user_id, MAX(s.username) AS username,
                ROUND(AVG(COALESCE(s.attempts, {FAIL_PENALTY}))::numeric, 2) AS metric,
                COUNT(*) AS games_played
         FROM scores s
         WHERE {_scope()} AND s.date >= $1 AND s.date < $2
         GROUP BY s.user_id
         HAVING COUNT(*) >= {int(min_games)}
-        ORDER BY metric ASC, games_played DESC, s.user_id ASC
-        LIMIT 1
+        ORDER BY metric ASC FETCH FIRST 1 ROW WITH TIES) best
+        ORDER BY games_played DESC, user_id
         """,
         start, end,
     )
@@ -126,9 +136,9 @@ async def best_average(conn, start, end, min_games):
 
 async def most_uncontended(conn, start, end):
     """Most solo first places. No games floor — the count is the achievement."""
-    return await conn.fetchrow(
+    return await conn.fetch(
         f"""
-        SELECT s.user_id, MAX(s.username) AS username,
+        SELECT * FROM (SELECT s.user_id, MAX(s.username) AS username,
                COUNT(DISTINCT s.wordle_number) AS metric,
                (SELECT COUNT(*) FROM scores sc
                 WHERE sc.user_id = s.user_id AND sc.date >= $1 AND sc.date < $2
@@ -136,8 +146,8 @@ async def most_uncontended(conn, start, end):
         FROM uncontended_crowns s
         WHERE {_scope()} AND s.date >= $1 AND s.date < $2
         GROUP BY s.user_id
-        ORDER BY metric DESC, games_played DESC, s.user_id ASC
-        LIMIT 1
+        ORDER BY metric DESC FETCH FIRST 1 ROW WITH TIES) best
+        ORDER BY games_played DESC, user_id
         """,
         start, end,
     )
@@ -171,17 +181,17 @@ def _solve_cte():
 
 async def best_solve(conn, start, end):
     """The single most impressive day, measured against that day's field."""
-    return await conn.fetchrow(
+    return _one_each(await conn.fetch(
         _solve_cte() + """
-        SELECT user_id, username, date, wordle_number, attempts, others,
+        SELECT * FROM (SELECT user_id, username, date, wordle_number, attempts, others,
                ROUND(others_avg, 2) AS others_avg,
                ROUND(delta, 2) AS metric
         FROM rated
-        ORDER BY delta DESC, attempts ASC NULLS LAST, others DESC, date ASC, user_id ASC
-        LIMIT 1
+        ORDER BY metric DESC FETCH FIRST 1 ROW WITH TIES) best
+        ORDER BY attempts ASC NULLS LAST, others DESC, date, user_id
         """,
         start, end,
-    )
+    ))
 
 
 async def ace_solves(conn, start, end):
@@ -209,9 +219,9 @@ async def metronome(conn, start, end, min_games):
     Population stddev, not sample, so a player is measured on the games they
     actually played rather than as a sample of some larger set.
     """
-    return await conn.fetchrow(
+    return await conn.fetch(
         f"""
-        SELECT s.user_id, MAX(s.username) AS username,
+        SELECT * FROM (SELECT s.user_id, MAX(s.username) AS username,
                ROUND(STDDEV_POP(COALESCE(s.attempts, {FAIL_PENALTY}))::numeric, 2) AS metric,
                ROUND(AVG(COALESCE(s.attempts, {FAIL_PENALTY}))::numeric, 2) AS avg_att,
                COUNT(*) AS games_played
@@ -219,8 +229,8 @@ async def metronome(conn, start, end, min_games):
         WHERE {_scope()} AND s.date >= $1 AND s.date < $2
         GROUP BY s.user_id
         HAVING COUNT(*) >= {int(min_games)}
-        ORDER BY metric ASC, avg_att ASC, games_played DESC, s.user_id ASC
-        LIMIT 1
+        ORDER BY metric ASC FETCH FIRST 1 ROW WITH TIES) best
+        ORDER BY avg_att, games_played DESC, user_id
         """,
         start, end,
     )
@@ -234,9 +244,9 @@ async def most_improved(conn, start, end, min_games):
     """
     midpoint = start + datetime.timedelta(days=(end - start).days // 2)
     half_floor = max(5, int(min_games) // 3)
-    return await conn.fetchrow(
+    return await conn.fetch(
         f"""
-        SELECT s.user_id, MAX(s.username) AS username,
+        SELECT * FROM (SELECT s.user_id, MAX(s.username) AS username,
                ROUND(AVG(COALESCE(s.attempts, {FAIL_PENALTY}))
                      FILTER (WHERE s.date < $3)::numeric, 2) AS first_half,
                ROUND(AVG(COALESCE(s.attempts, {FAIL_PENALTY}))
@@ -250,8 +260,8 @@ async def most_improved(conn, start, end, min_games):
         GROUP BY s.user_id
         HAVING COUNT(*) FILTER (WHERE s.date < $3) >= {half_floor}
            AND COUNT(*) FILTER (WHERE s.date >= $3) >= {half_floor}
-        ORDER BY metric DESC NULLS LAST, second_half ASC, s.user_id ASC
-        LIMIT 1
+        ORDER BY metric DESC NULLS LAST FETCH FIRST 1 ROW WITH TIES) best
+        ORDER BY second_half, user_id
         """,
         start, end, midpoint,
     )
@@ -286,16 +296,13 @@ async def longest_streak(conn, start, end):
         start, end,
     )
     if not rows:
-        return None
+        return []
     voided_for = await load_voided_sets(conn)
-    best = None
-    for r in rows:
-        run = _longest_run(r["wordles"], voided_for(r["user_id"]))
-        key = (run, -r["user_id"])
-        if best is None or key > best[0]:
-            best = (key, {"user_id": r["user_id"], "username": r["username"],
-                          "metric": run, "games_played": len(r["wordles"])})
-    return best[1] if best else None
+    runs = [{"user_id": r["user_id"], "username": r["username"],
+             "metric": _longest_run(r["wordles"], voided_for(r["user_id"])),
+             "games_played": len(r["wordles"])} for r in rows]
+    longest = max(r["metric"] for r in runs)
+    return sorted((r for r in runs if r["metric"] == longest), key=lambda r: r["user_id"])
 
 
 async def best_month(conn, start, end):
@@ -314,14 +321,16 @@ async def best_month(conn, start, end):
         """,
         start, end,
     )
-    floors = {}
+    floors, best = {}, []
     for r in rows:
+        if best and r["metric"] != best[0]["metric"]:
+            break
         month = (r["yr"], r["mon"])
         if month not in floors:
             floors[month] = await monthly_min_games(conn, *month)
         if r["games_played"] >= floors[month]:
-            return r
-    return None
+            best.append(r)
+    return _one_each(best)
 
 
 async def hardest_wordle(conn, start, end):
@@ -366,7 +375,7 @@ async def champion(conn, start, end, min_games):
         start, end,
     )
     if not base:
-        return None
+        return []
 
     crowns = {
         r["user_id"]: r["n"]
@@ -427,7 +436,7 @@ async def champion(conn, start, end, min_games):
         p["score"] = round(sum(parts[k] * w[k] / 100 for k in keys), 1)
 
     field.sort(key=lambda p: (-p["score"], p["avg"], -p["games"], p["user_id"]))
-    return field[0]
+    return [p for p in field if p["score"] == field[0]["score"]]
 
 
 async def available_days(conn, start, end):
@@ -472,50 +481,31 @@ async def monthly_min_games(conn, year, month):
 
 
 async def compute_awards(conn, start, end, min_games):
-    """Return {category: record} for the window; categories with no winner are
-    omitted so the caller can simply skip announcing them."""
+    """Return {category: [a record per winner]} for the window; categories with no
+    winner are omitted so the caller can simply skip announcing them."""
     awards = {}
 
-    avg = await best_average(conn, start, end, min_games)
-    if avg is not None:
-        awards["average"] = {
-            "user_id": avg["user_id"], "username": avg["username"],
-            "metric": avg["metric"], "games_played": avg["games_played"],
-            "detail": f"{avg['metric']} average over {avg['games_played']} games",
-        }
+    def award(category, winners, metric, detail):
+        if winners:
+            awards[category] = [
+                {"user_id": w["user_id"], "username": w["username"], "metric": w[metric],
+                 "games_played": w.get("games_played", w.get("games")), "detail": detail(w)}
+                for w in winners]
 
-    unc = await most_uncontended(conn, start, end)
-    if unc is not None:
-        awards["uncontended"] = {
-            "user_id": unc["user_id"], "username": unc["username"],
-            "metric": unc["metric"], "games_played": unc["games_played"],
-            "detail": f"{unc['metric']} uncontended crowns",
-        }
+    award("average", await best_average(conn, start, end, min_games), "metric",
+          lambda w: f"{w['metric']} average over {w['games_played']} games")
 
-    sol = await best_solve(conn, start, end)
-    if sol is not None:
-        shown = sol["attempts"] if sol["attempts"] is not None else "X"
-        awards["solve"] = {
-            "user_id": sol["user_id"], "username": sol["username"],
-            "metric": sol["metric"], "games_played": None,
-            "detail": (
-                f"{shown}/6 on Wordle #{sol['wordle_number']} ({sol['date']}) — "
-                f"the rest of the group averaged {sol['others_avg']} "
-                f"across {sol['others']} players"
-            ),
-        }
+    award("uncontended", await most_uncontended(conn, start, end), "metric",
+          lambda w: f"{w['metric']} uncontended crowns")
 
-    ch = await champion(conn, start, end, min_games)
-    if ch is not None:
-        awards["champion"] = {
-            "user_id": ch["user_id"], "username": ch["username"],
-            "metric": ch["score"], "games_played": ch["games"],
-            "detail": (
-                f"{ch['score']}/100 — {ch['avg']:.2f} avg, {ch['crowns']} crowns, "
-                f"{ch['uncons']} uncontended, best solve +{ch['solve']:.2f}, "
-                f"{ch['games']} games"
-            ),
-        }
+    award("solve", await best_solve(conn, start, end), "metric", lambda w: (
+        f"{'X' if w['attempts'] is None else w['attempts']}/6 on Wordle "
+        f"#{w['wordle_number']} ({w['date']}) — the rest of the group averaged "
+        f"{w['others_avg']} across {w['others']} players"))
+
+    award("champion", await champion(conn, start, end, min_games), "score", lambda w: (
+        f"{w['score']}/100 — {w['avg']:.2f} avg, {w['crowns']} crowns, "
+        f"{w['uncons']} uncontended, best solve +{w['solve']:.2f}, {w['games']} games"))
 
     aces = await ace_solves(conn, start, end)
     if aces:
@@ -523,62 +513,41 @@ async def compute_awards(conn, start, end, min_games):
             f"<@{r['user_id']}>" + (f" ×{r['n']}" if r["n"] > 1 else "")
             for r in aces
         )
-        awards["aces"] = {
+        awards["aces"] = [{
             "user_id": None, "username": None,
             "metric": sum(r["n"] for r in aces), "games_played": len(aces),
             "detail": roll_call,
-        }
+        }]
 
-    met = await metronome(conn, start, end, min_games)
-    if met is not None:
-        awards["metronome"] = {
-            "user_id": met["user_id"], "username": met["username"],
-            "metric": met["metric"], "games_played": met["games_played"],
-            "detail": (f"most consistent scorer — results typically land within "
-                       f"{met['metric']} of their {met['avg_att']} average, "
-                       f"over {met['games_played']} games"),
-        }
+    award("metronome", await metronome(conn, start, end, min_games), "metric", lambda w: (
+        f"most consistent scorer — results typically land within {w['metric']} of their "
+        f"{w['avg_att']} average, over {w['games_played']} games"))
 
-    imp = await most_improved(conn, start, end, min_games)
-    if imp is not None and imp["metric"] is not None and imp["metric"] > 0:
-        awards["improved"] = {
-            "user_id": imp["user_id"], "username": imp["username"],
-            "metric": imp["metric"], "games_played": imp["games_played"],
-            "detail": (f"{imp['first_half']} → {imp['second_half']}, "
-                       f"an improvement of {imp['metric']}"),
-        }
+    improved = await most_improved(conn, start, end, min_games)
+    award("improved", [w for w in improved if w["metric"] is not None and w["metric"] > 0],
+          "metric", lambda w: (f"{w['first_half']} → {w['second_half']}, "
+                               f"an improvement of {w['metric']}"))
 
-    st = await longest_streak(conn, start, end)
-    if st is not None:
-        awards["streak"] = {
-            "user_id": st["user_id"], "username": st["username"],
-            "metric": st["metric"], "games_played": st["games_played"],
-            "detail": f"{st['metric']} days in a row",
-        }
+    award("streak", await longest_streak(conn, start, end), "metric",
+          lambda w: f"{w['metric']} days in a row")
 
-    bm = await best_month(conn, start, end)
-    if bm is not None:
-        month_name = datetime.date(bm["yr"], bm["mon"], 1).strftime("%B")
-        awards["best_month"] = {
-            "user_id": bm["user_id"], "username": bm["username"],
-            "metric": bm["metric"], "games_played": bm["games_played"],
-            "detail": (f"{bm['metric']} average in {month_name} "
-                       f"over {bm['games_played']} games"),
-        }
+    award("best_month", await best_month(conn, start, end), "metric", lambda w: (
+        f"{w['metric']} average in {datetime.date(w['yr'], w['mon'], 1):%B} "
+        f"over {w['games_played']} games"))
 
     hard = await hardest_wordle(conn, start, end)
     if hard is not None:
         # A period can end here while its last puzzle is still open further west.
         over = hard["wordle_number"] < open_puzzles()[0]
         answer = await fetch_answer(hard["wordle_number"]) if over else None
-        awards["hardest"] = {
+        awards["hardest"] = [{
             "user_id": None, "username": None,
             "metric": hard["metric"], "games_played": hard["players"],
             "detail": (f"{wordle_label(hard['wordle_number'], answer)} "
                        f"({hard['date']}) — the group "
                        f"averaged {hard['metric']} with {hard['fails']} fails "
                        f"across {hard['players']} players"),
-        }
+        }]
 
     return awards
 
@@ -617,18 +586,20 @@ async def record_awards(conn, period_type, year, period, awards):
 
     `period` is the quarter number, or 0 for a whole year.
     """
-    for category, a in awards.items():
-        await conn.execute(
-            """
-            INSERT INTO period_awards
-                (period_type, year, period, category, user_id, username,
-                 metric, detail, games_played)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            ON CONFLICT (guild_id, period_type, year, period, category) DO NOTHING
-            """,
-            period_type, year, period, category, a["user_id"], a["username"],
-            a["metric"], a["detail"], a["games_played"],
-        )
+    given = {r["category"] for r in await conn.fetch(
+        "SELECT category FROM period_awards WHERE period_type = $1 AND year = $2 AND period = $3",
+        period_type, year, period)}
+    await conn.executemany(
+        """
+        INSERT INTO period_awards
+            (period_type, year, period, category, user_id, username,
+             metric, detail, games_played)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        """,
+        [(period_type, year, period, category, a["user_id"], a["username"],
+          a["metric"], a["detail"], a["games_played"])
+         for category, winners in awards.items() if category not in given for a in winners],
+    )
 
 
 def period_label(period_type, year, period):
@@ -638,6 +609,36 @@ def period_label(period_type, year, period):
 # A trailing blank line on every field. Discord stacks non-inline fields with
 # almost no gap, which read as one cluttered block.
 SPACER = "\n​"
+
+
+# In a big server hundreds can tie, for example on a perfect streak. Discord allows 1024
+# characters in a field and 6000 in a message.
+MAX_NAMED = 10
+MAX_FIELD = 500
+
+
+def name_all(who, joiner=", "):
+    """`A, B, C`, or the first few `and 40 more`."""
+    if len(who) > MAX_NAMED:
+        return ", ".join(who[:MAX_NAMED]) + f" and {len(who) - MAX_NAMED:,} more"
+    return ", ".join(who[:-1]) + joiner + who[-1] if len(who) > 1 else who[0]
+
+
+def _credit(winners, text):
+    """Every winner, then what they did. Tied players it is identical for share a line."""
+    groups = {}
+    for a in winners:
+        groups.setdefault(text(a), []).append(f"<@{a['user_id']}>")
+    lines, left = [], len(winners)
+    for did, who in groups.items():
+        line = f"{name_all(who)} — {did}"
+        if lines and len("\n".join(lines)) + len(line) > MAX_FIELD:
+            break
+        lines.append(line)
+        left -= len(who)
+    if left:
+        lines.append(f"…and {left:,} more")
+    return "\n".join(lines)
 
 
 def award_embed(period_type, year, period, awards):
@@ -650,51 +651,61 @@ def award_embed(period_type, year, period, awards):
         description=f"Congratulations to the winners of {label}!",
         color=0xF1C40F,
     )
+
+    def solve(a):
+        # Split the detail so the day and the comparison sit on their own
+        # lines, matching how the Hardest Wordle award reads.
+        where, _, versus = a["detail"].partition(" — ")
+        return f"{where}\n{versus[:1].upper()}{versus[1:]} — **{a['metric']}** better."
+
+    did = {
+        "champion": lambda a: (f"**{round(float(a['metric']), 1)}/100**\n"
+                               f"{a['detail'].split('—', 1)[1].strip()}"),
+        "average": lambda a: f"**{a['metric']}** over {a['games_played']} games",
+        "uncontended": lambda a: f"**{a['metric']}** solo first places",
+        "solve": solve,
+        "metronome": lambda a: (
+            f"the most consistent scorer in the group.\n"
+            f"Results typically land within **{a['metric']}** of their own "
+            f"average — very few disaster days ({a['games_played']} games)."),
+        "streak": lambda a: f"**{a['metric']}** days in a row",
+    }
     for category, emoji, quarter_name, year_name, _compact in FIELDS:
-        a = awards.get(category)
-        if a is None:
+        winners = awards.get(category)
+        if not winners:
             continue
         name = quarter_name if period_type == "quarter" else year_name
-        if category == "champion":
-            value = (f"<@{a['user_id']}> — **{round(float(a['metric']), 1)}/100**\n"
-                     f"{a['detail'].split('—', 1)[1].strip()}")
-        elif category == "average":
-            value = (f"<@{a['user_id']}> — **{a['metric']}** "
-                     f"over {a['games_played']} games")
-        elif category == "uncontended":
-            value = f"<@{a['user_id']}> — **{a['metric']}** solo first places"
-        elif category == "solve":
-            # Split the detail so the day and the comparison sit on their own
-            # lines, matching how the Hardest Wordle award reads.
-            where, _, versus = a["detail"].partition(" — ")
-            value = (f"<@{a['user_id']}> — {where}\n"
-                     f"{versus[:1].upper()}{versus[1:]} — **{a['metric']}** better.")
-        elif category == "aces":
+        if category == "aces":
+            a = winners[0]
             noun = "quarter" if period_type == "quarter" else "year"
             tail = (f"the only one all {noun}. Take a bow. 🎉"
                     if a["metric"] == 1
                     else f"**{a['metric']}** times this {noun}. Take a bow. 🎉")
-            value = f"{a['detail']}\nSolved in a single guess — {tail}"
-        elif category == "metronome":
-            value = (f"<@{a['user_id']}> — the most consistent scorer in the group.\n"
-                     f"Results typically land within **{a['metric']}** of their own "
-                     f"average — very few disaster days ({a['games_played']} games).")
-        elif category == "streak":
-            value = f"<@{a['user_id']}> — **{a['metric']}** days in a row"
+            value = f"{name_all(a['detail'].split(', '))}\nSolved in a single guess — {tail}"
         elif category == "hardest":
             # No player: this award describes the day itself.
-            value = a["detail"]
+            value = winners[0]["detail"]
         else:
-            value = f"<@{a['user_id']}> — {a['detail']}"
+            value = _credit(winners, did.get(category, lambda a: a["detail"]))
         embed.add_field(name=f"{emoji} {name}", value=value + SPACER, inline=False)
     # Stored categories FIELDS no longer lists (a retired award) still show,
     # rather than silently vanishing from the history.
     known = {f[0] for f in FIELDS}
-    for category, a in awards.items():
+    for category, winners in awards.items():
         if category not in known:
             embed.add_field(name=f"• {category.replace('_', ' ').title()}",
-                            value=a["detail"] + SPACER, inline=False)
+                            value=winners[0]["detail"] + SPACER, inline=False)
     return embed
+
+
+def champion_message(period_type, year, period, winners):
+    """The line that congratulates a quarter's or a year's champion by name."""
+    who = name_all([f"<@{w['user_id']}>" for w in winners], " and ")
+    title = "Champions" if len(winners) > 1 else "Champion"
+    games = f" over {winners[0]['games_played']} games" if len(winners) == 1 else ""
+    return (f"🏆 Congratulations to {who}, **{title} of "
+            f"{period_label(period_type, year, period)}**, with a score of "
+            f"**{round(float(winners[0]['metric']), 1)}/100**{games}! 🎉")
 
 
 MENTION = re.compile(r"<@(\d+)>")

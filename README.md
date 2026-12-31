@@ -194,7 +194,8 @@ Wordle app `/share`, then pasted text. Each path converges on the same writes, a
 Each quarter and year, [`utils/awards.py`](utils/awards.py) computes ten awards and
 posts them automatically: best average, most uncontended crowns, the standout solve,
 one-guess solves, the most consistent scorer, most improved, longest streak, best month,
-the group's hardest puzzle — and an overall **champion**.
+the group's hardest puzzle — and an overall **champion**. Players who tie share the
+award.
 
 The champion isn't just the best average. Five components are min-max normalised to
 0–100 across the qualifying field, then weighted: average 40%, crowns 25%, uncontended
@@ -286,8 +287,8 @@ starts with `guild_id`, and is chosen so that re-processing a message is harmles
 | `voided_wordles` | `wordle_number` | Puzzle voided for everyone |
 | `voided_user_wordles` | `(user_id, wordle_number)` | Puzzle voided for one player |
 | `banned_users` | `user_id` | Excluded from every board |
-| `monthly_winners` | `(year, month)` | Recorded 1st place per calendar month |
-| `period_awards` | `(period_type, year, period, category)` | Quarterly and yearly awards |
+| `monthly_winners` | `(year, month, user_id)` | Recorded 1st place per calendar month |
+| `period_awards` | `(period_type, year, period, category, user_id)` | Quarterly and yearly awards |
 | `leaderboard_snapshots` | `(wordle_number, user_id)` | Powers the ▲▼ rank arrows |
 | `summary_log` | `message_id` | Makes summary processing idempotent |
 | `opt_outs` | `user_id` | Players who asked not to be tracked |

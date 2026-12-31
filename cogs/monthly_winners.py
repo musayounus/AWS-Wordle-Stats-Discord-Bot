@@ -4,6 +4,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from utils.admin_helpers import wordle_date_for_number
+from utils.awards import name_all
 from utils.guild_context import current
 from utils.range_filters import ERA_CHOICES
 
@@ -54,7 +55,7 @@ class MonthlyWinnersCog(commands.Cog):
                 SELECT year, month, user_id, username, avg_attempts, games_played
                 FROM monthly_winners
                 {era_clause}
-                ORDER BY year DESC, month DESC
+                ORDER BY year DESC, month DESC, user_id
                 """
             )
         if not rows:
@@ -62,14 +63,19 @@ class MonthlyWinnersCog(commands.Cog):
             return
 
         embed = discord.Embed(title=f"🏆 Monthly Winners 🏆{title_suffix}", color=0xf1c40f)
-        for r in rows[:25]:
-            month_name = datetime.date(r["year"], r["month"], 1).strftime("%B %Y")
-            member = interaction.guild.get_member(r["user_id"]) if interaction.guild else None
-            display = member.display_name if member else r["username"]
+        months = {}
+        for r in rows:
+            months.setdefault((r["year"], r["month"]), []).append(r)
+        for (year, month), winners in list(months.items())[:25]:
+            month_name = datetime.date(year, month, 1).strftime("%B %Y")
+            names = []
+            for r in winners:
+                member = interaction.guild.get_member(r["user_id"]) if interaction.guild else None
+                names.append(member.display_name if member else r["username"])
             embed.add_field(
                 name=month_name,
                 value=(
-                    f"👑 {display}\n"
+                    f"👑 {name_all(names)}\n"
                     f"Avg: {r['avg_attempts']} | Games: {r['games_played']}"
                 ),
                 inline=False,

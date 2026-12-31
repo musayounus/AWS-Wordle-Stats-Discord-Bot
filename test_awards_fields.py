@@ -72,15 +72,57 @@ def test_tally_counts_aces_and_skips_hardest():
 def test_embed_fields_are_spaced_and_unknown_categories_show():
     from utils.awards import SPACER, award_embed
     awards = {
-        "champion": dict(user_id=1, metric=88.0999999, games_played=75,
-                         detail="88.1/100 — 3.88 avg, 75 games"),
-        "streak": dict(user_id=2, metric=92, games_played=92, detail="92 days"),
-        "unbroken": dict(user_id=3, metric=5, games_played=5, detail="retired award"),
+        "champion": [dict(user_id=1, metric=88.0999999, games_played=75,
+                          detail="88.1/100 — 3.88 avg, 75 games")],
+        "streak": [dict(user_id=2, metric=92, games_played=92, detail="92 days")],
+        "unbroken": [dict(user_id=3, metric=5, games_played=5, detail="retired award")],
     }
     e = award_embed("quarter", 2026, 3, awards)
     assert all(f.value.endswith(SPACER) for f in e.fields)
     assert "**88.1/100**" in e.fields[0].value
     assert e.fields[-1].name == "• Unbroken"
+
+
+def _streaks(n):
+    return [dict(user_id=10**17 + i, metric=92, games_played=92, detail="92 days in a row")
+            for i in range(n)]
+
+
+def test_tied_winners_are_all_named():
+    from utils.awards import award_embed
+    tied = {
+        "streak": _streaks(2),
+        "average": [dict(user_id=1, metric=3.5, games_played=90, detail=""),
+                    dict(user_id=2, metric=3.5, games_played=80, detail="")],
+    }
+    average, streak = (f.value for f in award_embed("quarter", 2026, 4, tied).fields)
+    assert streak.startswith(f"<@{10**17}>, <@{10**17 + 1}> — **92** days in a row")
+    # What differs between them gets a line each.
+    assert "<@1> — **3.5** over 90 games\n<@2> — **3.5** over 80 games" in average
+
+
+def test_a_huge_tie_still_fits_in_a_field():
+    from utils.awards import award_embed
+    solve = [dict(user_id=10**17 + i, metric=3, games_played=None,
+                  detail=f"2/6 on Wordle #{2000 + i} (2026-11-01) — the rest of the group "
+                         "averaged 5.00 across 300 players") for i in range(300)]
+    aces = [dict(user_id=None, metric=200, games_played=200,
+                 detail=", ".join(f"<@{10**17 + i}>" for i in range(200)))]
+    e = award_embed("year", 2026, 0, {"streak": _streaks(500), "solve": solve, "aces": aces})
+    assert len(e.fields) == 3 and len(e) < 6000
+    for f in e.fields:
+        assert len(f.value) <= 1024 and "more" in f.value, f.value
+
+
+def test_champions_are_congratulated():
+    from utils.awards import champion_message
+    one = dict(user_id=1, metric=95.1, games_played=244)
+    text = champion_message("year", 2026, 0, [one])
+    assert "Congratulations to <@1>" in text and "Champion of 2026" in text
+    assert "95.1/100" in text and "244 games" in text
+    text = champion_message("quarter", 2026, 4, [one, dict(one, user_id=2), dict(one, user_id=3)])
+    assert "<@1>, <@2> and <@3>" in text and "Champions of Q4 2026" in text
+    assert len(champion_message("year", 2026, 0, _streaks(500))) < 2000
 
 
 def test_wordle_label():

@@ -49,7 +49,7 @@ class PeriodAwardsCog(commands.Cog):
                 SELECT period_type, year, period, category, user_id, username,
                        metric, detail, games_played
                 FROM period_awards
-                ORDER BY year DESC, period DESC, period_type
+                ORDER BY year DESC, period DESC, period_type, games_played DESC, user_id
                 """
             )
 
@@ -64,7 +64,8 @@ class PeriodAwardsCog(commands.Cog):
             return
         grouped = {}
         for r in rows:
-            grouped.setdefault((r["year"], r["period"]), {})[r["category"]] = dict(r)
+            grouped.setdefault((r["year"], r["period"]), {}).setdefault(
+                r["category"], []).append(dict(r))
         # Newest first: the query orders by year and period descending.
         embeds = [award_embed(period_type, y, p, a) for (y, p), a in grouped.items()]
         for batch in chunk_embeds(embeds):

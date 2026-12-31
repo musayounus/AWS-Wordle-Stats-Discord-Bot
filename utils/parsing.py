@@ -680,7 +680,7 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
             message_id, today,
         )
 
-        award_embeds = []
+        award_posts = []
 
         if not seen["quarter"]:
             q_year, q_num = awards_mod.previous_quarter(today)
@@ -691,9 +691,7 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
                 won = await awards_mod.compute_awards(conn, start, end, floor)
                 if won:
                     await awards_mod.record_awards(conn, "quarter", q_year, q_num, won)
-                    award_embeds.append(
-                        awards_mod.award_embed("quarter", q_year, q_num, won)
-                    )
+                    award_posts.append(("quarter", q_year, q_num, won))
 
         if not seen["year"]:
             y = awards_mod.previous_year(today)
@@ -705,9 +703,9 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
                 won = await awards_mod.compute_awards(conn, start, end, floor)
                 if won:
                     await awards_mod.record_awards(conn, "year", y, 0, won)
-                    award_embeds.append(awards_mod.award_embed("year", y, 0, won))
+                    award_posts.append(("year", y, 0, won))
 
-        prev_winner = None
+        prev_winners = []
         prev_year = prev_month_num = None
         if not seen["month"]:
             last_of_prev = today.replace(day=1) - datetime.timedelta(days=1)
@@ -720,7 +718,7 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
             else:
                 month_floor = await awards_mod.monthly_min_games(
                     conn, prev_year, prev_month_num)
-                prev_winner = await conn.fetchrow(
+                prev_winners = await conn.fetch(
                     f"""
                     SELECT
                         s.user_id,
@@ -735,22 +733,23 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
                       AND EXTRACT(MONTH FROM s.date) = $2
                     GROUP BY s.user_id
                     HAVING COUNT(*) >= {int(month_floor)}
-                    ORDER BY avg_attempts ASC, games_played DESC, s.user_id ASC
-                    LIMIT 1
+                    ORDER BY avg_attempts ASC, games_played DESC
+                    FETCH FIRST 1 ROW WITH TIES
                     """,
                     prev_year, prev_month_num,
                 )
-                if prev_winner is not None:
-                    await conn.execute(
+                if not await conn.fetchval(
+                    "SELECT 1 FROM monthly_winners WHERE year = $1 AND month = $2",
+                    prev_year, prev_month_num,
+                ):
+                    await conn.executemany(
                         """
                         INSERT INTO monthly_winners
                             (year, month, user_id, username, avg_attempts, games_played)
                         VALUES ($1, $2, $3, $4, $5, $6)
-                        ON CONFLICT (guild_id, year, month) DO NOTHING
                         """,
-                        prev_year, prev_month_num,
-                        prev_winner["user_id"], prev_winner["username"],
-                        prev_winner["avg_attempts"], prev_winner["games_played"],
+                        [(prev_year, prev_month_num, w["user_id"], w["username"],
+                          w["avg_attempts"], w["games_played"]) for w in prev_winners],
                     )
 
     if config.TESTING_MODE or channel is None:
@@ -771,7 +770,7 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
         embed.set_footer(text=late_tip())
         await safe_send(channel, embed=embed)
 
-    if not seen["month"] and prev_winner is not None:
+    if not seen["month"] and prev_winners:
         month_name = datetime.date(prev_year, prev_month_num, 1).strftime("%B %Y")
         monthly_embed = await generate_leaderboard_embed(
             bot, year=prev_year, month=prev_month_num,
@@ -780,12 +779,16 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
         await safe_send(channel, embed=monthly_embed)
         await safe_send(
             channel,
-            f"🏆 Congratulations to <@{prev_winner['user_id']}> for taking "
+            "🏆 Congratulations to "
+            + awards_mod.name_all([f"<@{w['user_id']}>" for w in prev_winners], " and ")
+            + " for taking "
             f"**1st place in {month_name}** with an average of "
-            f"**{prev_winner['avg_attempts']}** over {prev_winner['games_played']} games! 🎉"
+            f"**{prev_winners[0]['avg_attempts']}** over {prev_winners[0]['games_played']} games! 🎉"
         )
 
     # Quarter and year boundaries are also month boundaries, so these land
     # after the monthly recap on the same day: quarter first, then year.
-    for embed in award_embeds:
-        await safe_send(channel, embed=embed)
+    for *period, won in award_posts:
+        await safe_send(channel, embed=awards_mod.award_embed(*period, won))
+        if "champion" in won:
+            await safe_send(channel, awards_mod.champion_message(*period, won["champion"]))

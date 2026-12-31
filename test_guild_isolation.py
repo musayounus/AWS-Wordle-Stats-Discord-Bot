@@ -21,7 +21,7 @@ from cogs.events import EventsCog
 from cogs.help import HelpCog
 from cogs.server import ServerCog, purge_departed_guilds
 from cogs.streaks import StreaksCog
-from db.migrate import migrate
+from db.migrate import MIGRATIONS, migrate
 from db.pool import bind_guild
 from utils import awards, guild_context as gc
 from utils.admin_helpers import wordle_date_for_number
@@ -138,7 +138,8 @@ class World:
         except asyncpg.RaiseError:
             pass
         assert await migrate(conn, HOME) == [
-            "000_baseline.sql", "001_multi_guild.sql", "002_summary_channel.sql"]
+            "000_baseline.sql", "001_multi_guild.sql", "002_summary_channel.sql",
+            "003_shared_awards.sql"]
         assert await migrate(conn) == [], "running it again must do nothing"
         await conn.close()
 
@@ -461,6 +462,73 @@ async def check_awards_follow_the_puzzle_not_the_clock(w):
     assert [tuple(r) for r in won] == [(2026, 11, 30)], won
 
 
+async def check_ties_share_every_award(w):
+    """Two players with the same results win the same awards, and both are congratulated."""
+    g, ch = Guild(2323), Channel(23)
+    first, last = ((datetime.date(2026, m, d) - datetime.date(2021, 6, 19)).days
+                   for m, d in ((10, 1), (12, 31)))
+    s = await gc.update_settings(w.pool, g.id, timezone="Asia/Riyadh", post_mode="quiet")
+    with gc.using(s):
+        async with w.pool.acquire() as c:
+            await c.executemany(
+                "INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES ($1, $2, $3, $4, $5)",
+                [(uid, name, k, wordle_date_for_number(k), 6 if uid > ALEX else (4 if k < first + 50 else 3))
+                 for uid, name in ((SAM, "Sam"), (ALEX, "Alex"), (KIM, "Kim"), (KIM + 1, "Lee"))
+                 for k in range(first, last + (uid != KIM))])
+            await c.executemany(
+                "INSERT INTO uncontended_crowns (user_id, username, wordle_number, date) VALUES ($1, 'x', $2, $3)",
+                [(uid, k, wordle_date_for_number(k)) for uid, k in ((SAM, first), (ALEX, first + 1))])
+        await w.events.on_message(summary(
+            g, ch, [f"👑 3/6: <@{SAM}> <@{ALEX}>"], 92, wall("Asia/Riyadh", last + 1, 0, 5),
+            wall("Asia/Riyadh", last, 15)))
+        async with w.pool.acquire() as c:
+            rows = await c.fetch("SELECT * FROM period_awards WHERE user_id IS NOT NULL")
+            months = await c.fetch("SELECT user_id FROM monthly_winners")
+            again = {"streak": [dict(rows[0], user_id=5)]}
+            await awards.record_awards(c, "quarter", 2026, 4, again)
+            assert not await c.fetchval("SELECT 1 FROM period_awards WHERE user_id = 5"), "never re-awarded"
+    won = {}
+    for r in rows:
+        if r["period_type"] == "quarter":
+            won.setdefault(r["category"], []).append(r["user_id"])
+    everyone = {SAM, ALEX, KIM + 1}
+    assert {k: set(v) for k, v in won.items()} == {
+        "champion": {SAM, ALEX}, "average": {SAM, ALEX}, "uncontended": {SAM, ALEX},
+        "solve": {SAM, ALEX}, "metronome": {KIM, KIM + 1}, "improved": {SAM, ALEX},
+        "streak": everyone, "best_month": {SAM, ALEX}}, won
+    assert all(len(v) == len(set(v)) for v in won.values()), "named once each, however many days tied"
+    assert {r["user_id"] for r in months} == {SAM, ALEX}
+    said = [m for m in ch.sent if isinstance(m, str) and "Congratulations" in m]
+    both = f"<@{SAM}> and <@{ALEX}>"
+    assert len(said) == 3 and all(both in m for m in said), said
+    assert "December 2026" in said[0] and "Q4 2026" in said[1] and "Champions of 2026" in said[2]
+
+
+async def check_past_streak_ties_are_credited(w):
+    """The upgrade credits everyone who also played every day, on awards already saved."""
+    await w.admin.execute("DROP DATABASE IF EXISTS crownle_selftest_old")
+    await w.admin.execute("CREATE DATABASE crownle_selftest_old OWNER crownle_selftest")
+    c = await asyncpg.connect(w.dsn.rsplit("/", 1)[0] + "/crownle_selftest_old")
+    try:
+        await c.execute((MIGRATIONS / "000_baseline.sql").read_text(encoding="utf-8"))
+        days = [datetime.date(2026, 10, 1) + datetime.timedelta(days=k) for k in range(92)]
+        await c.executemany(
+            "INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES ($1, 'p', $2, $3, 4)",
+            [(u, (d - datetime.date(2021, 6, 19)).days, d) for u in (1, 2, 3) for d in days[u == 3:]])
+        await c.execute(
+            "INSERT INTO period_awards (period_type, year, period, category, user_id, username, metric, detail, games_played) "
+            "VALUES ('quarter', 2026, 4, 'streak', 1, 'p', 92, '92 days in a row', 92), "
+            "       ('quarter', 2026, 4, 'average', 1, 'p', 4, 'x', 92), ('year', 2026, 0, 'streak', 1, 'p', 92, 'y', 92)")
+        await migrate(c, HOME)
+        await c.execute("SELECT set_config('app.guild_id', $1, false)", str(HOME))
+        rows = await c.fetch("SELECT category, period, user_id FROM period_awards ORDER BY 1, 2, 3")
+        assert [tuple(r) for r in rows] == [
+            ("average", 4, 1), ("streak", 0, 1), ("streak", 4, 1), ("streak", 4, 2)], rows
+    finally:
+        await c.close()
+        await w.admin.execute("DROP DATABASE crownle_selftest_old")
+
+
 async def check_an_open_puzzles_answer_stays_secret(w):
     real = awards.fetch_answer
 
@@ -477,7 +545,7 @@ async def check_an_open_puzzles_answer_stays_secret(w):
                         "INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
                         "VALUES ($1, 'P', $2, $3, NULL)", [(u, n, d) for u in range(1, 9)])
                     won = await awards.compute_awards(c, d, d + datetime.timedelta(days=1), 1)
-                    assert ("CRANE" in won["hardest"]["detail"]) == word, won["hardest"]["detail"]
+                    assert ("CRANE" in won["hardest"][0]["detail"]) == word, won["hardest"]
     finally:
         awards.fetch_answer = real
 
@@ -508,7 +576,7 @@ async def check_big_servers_need_no_query_per_player(w):
             asyncpg.Connection.fetch = real
     assert [(f.name, f.value) for f in board.fields[:2]] == [
         ("#1 player9", "9 in a row"), ("#2 player7", "8 in a row")], "a voided day is bridged"
-    assert len(board.fields) == 15 and (best["user_id"], best["metric"]) == (9, 9)
+    assert len(board.fields) == 15 and [(b["user_id"], b["metric"]) for b in best] == [(9, 9)]
     assert streak_calls <= 4 and len(calls) - streak_calls <= 4, (streak_calls, len(calls))
 
 
