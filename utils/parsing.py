@@ -705,7 +705,7 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
                     await awards_mod.record_awards(conn, "year", y, 0, won)
                     award_posts.append(("year", y, 0, won))
 
-        prev_winners = []
+        prev_winners, month_awards = [], {}
         prev_year = prev_month_num = None
         if not seen["month"]:
             last_of_prev = today.replace(day=1) - datetime.timedelta(days=1)
@@ -751,6 +751,8 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
                         [(prev_year, prev_month_num, w["user_id"], w["username"],
                           w["avg_attempts"], w["games_played"]) for w in prev_winners],
                     )
+                month_awards = await awards_mod.puzzle_awards(
+                    conn, last_of_prev.replace(day=1), last_of_prev + datetime.timedelta(days=1))
 
     if config.TESTING_MODE or channel is None:
         return
@@ -785,6 +787,10 @@ async def post_day_results(bot, channel, wordle_number, message_id, notes):
             f"**1st place in {month_name}** with an average of "
             f"**{prev_winners[0]['avg_attempts']}** over {prev_winners[0]['games_played']} games! 🎉"
         )
+
+    if month_awards:
+        await safe_send(channel, embed=awards_mod.award_embed(
+            "month", prev_year, prev_month_num, month_awards))
 
     # Quarter and year boundaries are also month boundaries, so these land
     # after the monthly recap on the same day: quarter first, then year.

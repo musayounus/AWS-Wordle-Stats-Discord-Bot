@@ -125,6 +125,33 @@ def test_champions_are_congratulated():
     assert len(champion_message("year", 2026, 0, _streaks(500))) < 2000
 
 
+WAVER = {"num": 1790, "answer": "WAVER", "cumulative": [0, 2, 7, 20, 41, 70],
+         "individual": [0, 2, 5, 13, 21, 29], "sample": 1779858}
+
+
+def test_worldwide_line():
+    from utils.awards import worldwide_line
+    assert worldwide_line(WAVER) == "🌍 Worldwide (1.8M players): 5.6 average, 70% solved it"
+    assert worldwide_line(WAVER, 2).endswith("70% solved it, only 2% in 2 or fewer")
+    assert worldwide_line(WAVER, 1).endswith("fewer than 1% in 1")
+    # A common result is nothing to point out, and a fail has no share.
+    assert worldwide_line(WAVER, 6) == worldwide_line(WAVER, None) == worldwide_line(WAVER)
+    for broken in (None, {}, {"individual": [1, 2]}, dict(WAVER, sample="x"),
+                   dict(WAVER, individual=["a"] * 6), dict(WAVER, cumulative=None)):
+        assert worldwide_line(broken) == "", broken
+
+
+def test_worldwide_line_sits_last_in_the_solve():
+    from utils.awards import award_embed, worldwide_line
+    solve = dict(user_id=1, metric=3.67, games_played=None, detail=(
+        "2/6 on Wordle #1790 · WAVER (2026-05-14) — the rest of the group averaged 5.67 "
+        "across 6 players\n" + worldwide_line(WAVER, 2)))
+    e = award_embed("month", 2026, 5, {"solve": [solve]})
+    assert e.title == "🏆 May 2026 Awards 🏆" and "Solve of the Month" in e.fields[0].name
+    lines = e.fields[0].value.split("\n")
+    assert lines[1].endswith("**3.67** better.") and lines[2].startswith("🌍 Worldwide")
+
+
 def test_wordle_label():
     from utils.awards import wordle_label
     assert wordle_label(1888, "MURKY") == "Wordle #1888 · MURKY"

@@ -139,7 +139,7 @@ class World:
             pass
         assert await migrate(conn, HOME) == [
             "000_baseline.sql", "001_multi_guild.sql", "002_summary_channel.sql",
-            "003_shared_awards.sql"]
+            "003_shared_awards.sql", "004_worldwide_results.sql"]
         assert await migrate(conn) == [], "running it again must do nothing"
         await conn.close()
 
@@ -501,6 +501,10 @@ async def check_ties_share_every_award(w):
     said = [m for m in ch.sent if isinstance(m, str) and "Congratulations" in m]
     both = f"<@{SAM}> and <@{ALEX}>"
     assert len(said) == 3 and all(both in m for m in said), said
+    titles = [m.title for m in ch.sent if not isinstance(m, str)]
+    assert titles[1:] == ["🏆 December 2026 Awards 🏆", "🏆 Q4 2026 Awards 🏆", "🏆 2026 Awards 🏆"], titles
+    month = next(m for m in ch.sent if not isinstance(m, str) and "December 2026 Awards" in m.title)
+    assert [f.name for f in month.fields] == ["🧠 Solve of the Month", "💀 Hardest Wordle of the Month"]
     assert "December 2026" in said[0] and "Q4 2026" in said[1] and "Champions of 2026" in said[2]
 
 
@@ -530,12 +534,16 @@ async def check_past_streak_ties_are_credited(w):
 
 
 async def check_an_open_puzzles_answer_stays_secret(w):
-    real = awards.fetch_answer
+    real = awards.fetch_answer, awards.fetch_worldwide
 
     async def answer(_):
         return "CRANE"
 
-    awards.fetch_answer = answer
+    async def worldwide(_):
+        return {"cumulative": [0, 2, 7, 20, 41, 70], "individual": [0, 2, 5, 13, 21, 29],
+                "sample": 1779858}
+
+    awards.fetch_answer, awards.fetch_worldwide = answer, worldwide
     try:
         with gc.using(await gc.get_settings(w.pool, 1414)):
             async with w.pool.acquire() as c:
@@ -546,9 +554,10 @@ async def check_an_open_puzzles_answer_stays_secret(w):
                         "VALUES ($1, 'P', $2, $3, NULL)", [(u, n, d) for u in range(1, 9)])
                     won = await awards.compute_awards(c, d, d + datetime.timedelta(days=1), 1)
                     for award in ("hardest", "solve"):
-                        assert ("CRANE" in won[award][0]["detail"]) == word, won[award]
+                        for shown in ("CRANE", "🌍 Worldwide"):
+                            assert (shown in won[award][0]["detail"]) == word, won[award]
     finally:
-        awards.fetch_answer = real
+        awards.fetch_answer, awards.fetch_worldwide = real
 
 
 async def check_big_servers_need_no_query_per_player(w):

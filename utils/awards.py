@@ -21,8 +21,10 @@ voided wordles, matching the rest of the leaderboards.
 """
 import asyncio
 import datetime
+import json
 import math
 import re
+import time
 
 import aiohttp
 import discord
@@ -481,6 +483,38 @@ async def monthly_min_games(conn, year, month):
     return await attendance_floor(conn, start, end)
 
 
+async def puzzle_awards(conn, start, end):
+    """The best solve and the hardest day, with the answer and how the world did. Like
+    compute_awards, which includes these; the monthly post announces them alone."""
+    awards = {}
+    solves = await best_solve(conn, start, end)
+    if solves:
+        # Only for the ones there is room to name, however many tied.
+        days = list(dict.fromkeys(w["wordle_number"] for w in solves))[:MAX_NAMED]
+        facts = dict(zip(days, await asyncio.gather(*map(puzzle_facts, days))))
+        awards["solve"] = []
+        for w in solves:
+            label, stats = facts.get(w["wordle_number"], (wordle_label(w["wordle_number"]), None))
+            shown = "X" if w["attempts"] is None else w["attempts"]
+            detail = (f"{shown}/6 on {label} ({w['date']}) — the rest of the group averaged "
+                      f"{w['others_avg']} across {w['others']} players")
+            awards["solve"].append({
+                "user_id": w["user_id"], "username": w["username"],
+                "metric": w["metric"], "games_played": None,
+                "detail": f"{detail}\n{worldwide_line(stats, w['attempts'])}".rstrip()})
+
+    hard = await hardest_wordle(conn, start, end)
+    if hard is not None:
+        label, stats = await puzzle_facts(hard["wordle_number"])
+        detail = (f"{label} ({hard['date']}) — the group averaged {hard['metric']} with "
+                  f"{hard['fails']} fails across {hard['players']} players")
+        awards["hardest"] = [{
+            "user_id": None, "username": None,
+            "metric": hard["metric"], "games_played": hard["players"],
+            "detail": f"{detail}\n{worldwide_line(stats)}".rstrip()}]
+    return awards
+
+
 async def compute_awards(conn, start, end, min_games):
     """Return {category: [a record per winner]} for the window; categories with no
     winner are omitted so the caller can simply skip announcing them."""
@@ -498,15 +532,6 @@ async def compute_awards(conn, start, end, min_games):
 
     award("uncontended", await most_uncontended(conn, start, end), "metric",
           lambda w: f"{w['metric']} uncontended crowns")
-
-    solves = await best_solve(conn, start, end)
-    # Only for the ones there is room to name, however many tied.
-    days = list(dict.fromkeys(w["wordle_number"] for w in solves))[:MAX_NAMED]
-    labels = dict(zip(days, await asyncio.gather(*map(answer_label, days))))
-    award("solve", solves, "metric", lambda w: (
-        f"{'X' if w['attempts'] is None else w['attempts']}/6 on "
-        f"{labels.get(w['wordle_number'], wordle_label(w['wordle_number']))} ({w['date']}) — the rest of the group averaged "
-        f"{w['others_avg']} across {w['others']} players"))
 
     award("champion", await champion(conn, start, end, min_games), "score", lambda w: (
         f"{w['score']}/100 — {w['avg']:.2f} avg, {w['crowns']} crowns, "
@@ -540,17 +565,7 @@ async def compute_awards(conn, start, end, min_games):
         f"{w['metric']} average in {datetime.date(w['yr'], w['mon'], 1):%B} "
         f"over {w['games_played']} games"))
 
-    hard = await hardest_wordle(conn, start, end)
-    if hard is not None:
-        awards["hardest"] = [{
-            "user_id": None, "username": None,
-            "metric": hard["metric"], "games_played": hard["players"],
-            "detail": (f"{await answer_label(hard['wordle_number'])} "
-                       f"({hard['date']}) — the group "
-                       f"averaged {hard['metric']} with {hard['fails']} fails "
-                       f"across {hard['players']} players"),
-        }]
-
+    awards.update(await puzzle_awards(conn, start, end))
     return awards
 
 
@@ -583,11 +598,59 @@ def wordle_label(wordle_number, answer=None):
     return f"{base} · {answer}" if answer else base
 
 
-async def answer_label(wordle_number):
-    """The label with its answer, unless someone, somewhere can still be playing it:
-    a period can end here while its last puzzle is open further west."""
-    over = wordle_number < open_puzzles()[0]
-    return wordle_label(wordle_number, await fetch_answer(wordle_number) if over else None)
+# Every puzzle's results among the players the NYT's WordleBot samples, collected daily by
+# engaging-data.com. One file, so keep it a while: many servers' awards land together.
+WORLDWIDE_URL = "https://engaging-data.com/pages/scripts/wordlebot/wordlepuzzles.js"
+WORLDWIDE_TTL = 3600
+_worldwide = (0.0, {})
+
+
+async def fetch_worldwide(wordle_number):
+    """How players everywhere did on a puzzle, or None. As optional as the answer."""
+    global _worldwide
+    if time.monotonic() - _worldwide[0] > WORLDWIDE_TTL or not _worldwide[1]:
+        try:
+            timeout = aiohttp.ClientTimeout(total=10)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(WORLDWIDE_URL) as resp:
+                    text = await resp.text(encoding="utf-8") if resp.status == 200 else ""
+            # A script: `wordlepuzzles={...}`
+            _worldwide = time.monotonic(), json.loads(text[text.index("{"):].rstrip("; \r\n"))
+        except Exception:
+            return None
+    return _worldwide[1].get(str(wordle_number))
+
+
+def worldwide_line(stats, attempts=None):
+    """`🌍 Worldwide (1.8M players): 5.6 average, 70% solved it`, or "" if unknown.
+
+    `attempts` adds how few did as well as the solve being praised. A fail counts as
+    FAIL_PENALTY, like everywhere else, so the average compares with the group's.
+    """
+    try:
+        share, reached, players = stats["individual"], stats["cumulative"], stats["sample"]
+        solved = reached[5]
+        average = (sum(n * p for n, p in enumerate(share, 1))
+                   + FAIL_PENALTY * (100 - sum(share))) / 100
+        line = (f"🌍 Worldwide ({players / 1e6:.1f}M players): {average:.1f} average, "
+                f"{solved}% solved it")
+        if attempts and reached[attempts - 1] < 25:
+            same = reached[attempts - 1]
+            line += (f", {f'only {same}%' if same else 'fewer than 1%'} in {attempts}"
+                     f"{' or fewer' if attempts > 1 else ''}")
+        return line
+    except (KeyError, IndexError, TypeError, ValueError):
+        return ""
+
+
+async def puzzle_facts(wordle_number):
+    """(label with its answer, worldwide results). Neither while someone, somewhere can
+    still be playing it: a period can end here while its last puzzle is open further west."""
+    if wordle_number >= open_puzzles()[0]:
+        return wordle_label(wordle_number), None
+    answer, stats = await asyncio.gather(
+        fetch_answer(wordle_number), fetch_worldwide(wordle_number))
+    return wordle_label(wordle_number, answer), stats
 
 
 async def record_awards(conn, period_type, year, period, awards):
@@ -612,6 +675,8 @@ async def record_awards(conn, period_type, year, period, awards):
 
 
 def period_label(period_type, year, period):
+    if period_type == "month":
+        return f"{datetime.date(year, period, 1):%B %Y}"
     return f"Q{period} {year}" if period_type == "quarter" else str(year)
 
 
@@ -664,8 +729,10 @@ def award_embed(period_type, year, period, awards):
     def solve(a):
         # Split the detail so the day and the comparison sit on their own
         # lines, matching how the Hardest Wordle award reads.
-        where, _, versus = a["detail"].partition(" — ")
-        return f"{where}\n{versus[:1].upper()}{versus[1:]} — **{a['metric']}** better."
+        group, _, worldwide = a["detail"].partition("\n")
+        where, _, versus = group.partition(" — ")
+        return (f"{where}\n{versus[:1].upper()}{versus[1:]} — **{a['metric']}** better."
+                + (f"\n{worldwide}" if worldwide else ""))
 
     did = {
         "champion": lambda a: (f"**{round(float(a['metric']), 1)}/100**\n"
@@ -683,7 +750,9 @@ def award_embed(period_type, year, period, awards):
         winners = awards.get(category)
         if not winners:
             continue
-        name = quarter_name if period_type == "quarter" else year_name
+        name = year_name if period_type == "year" else quarter_name
+        if period_type == "month":
+            name = name.replace("Quarter", "Month")
         if category == "aces":
             a = winners[0]
             noun = "quarter" if period_type == "quarter" else "year"

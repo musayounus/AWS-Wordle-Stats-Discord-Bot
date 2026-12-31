@@ -195,7 +195,9 @@ Each quarter and year, [`utils/awards.py`](utils/awards.py) computes ten awards 
 posts them automatically: best average, most uncontended crowns, the standout solve,
 one-guess solves, the most consistent scorer, most improved, longest streak, best month,
 the group's hardest puzzle — and an overall **champion**. Players who tie share the
-award.
+award. The solve and the hardest puzzle, which are also picked every month, show the
+answer and how players worldwide did on it (WordleBot results collected by
+[Engaging Data](https://engaging-data.com/wordle-guess-distribution/)).
 
 The champion isn't just the best average. Five components are min-max normalised to
 0–100 across the qualifying field, then weighted: average 40%, crowns 25%, uncontended
