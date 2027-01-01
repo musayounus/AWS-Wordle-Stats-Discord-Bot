@@ -26,9 +26,14 @@ NOT_VOIDED_SQL = (
 )
 
 
+def utcnow() -> datetime.datetime:
+    """The time now. Everything that depends on the clock asks here, so tests can set it."""
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
 def wordle_today() -> datetime.date:
     """Today's date on the current server's clock (UTC until it sets a timezone)."""
-    return datetime.datetime.now(ZoneInfo(current().tz_name)).date()
+    return utcnow().astimezone(ZoneInfo(current().tz_name)).date()
 
 
 def current_wordle_number(today: Optional[datetime.date] = None) -> int:
@@ -51,7 +56,7 @@ def open_puzzles(at: Optional[datetime.datetime] = None) -> tuple:
     midnight in UTC+14 until the day ends in UTC-12. Players don't share the server's
     clock, so whether a result is too early or too late is a question for these two.
     """
-    at = (at or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+    at = (at or utcnow()).astimezone(datetime.timezone.utc)
     return tuple(((at + datetime.timedelta(hours=h)).date() - WORDLE_START).days
                  for h in (-12, 14))
 

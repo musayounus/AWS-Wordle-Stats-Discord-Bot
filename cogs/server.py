@@ -9,6 +9,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import config
+from utils.admin_helpers import utcnow
 from utils.guild_context import (
     GuildSettings, forget_settings, get_settings, guild_lock, update_settings, use, using,
 )
@@ -195,7 +196,7 @@ class ServerCog(commands.Cog):
     @commands.Cog.listener()
     async def on_guild_remove(self, guild: discord.Guild):
         await update_settings(
-            self.bot.pg_pool, guild.id, left_at=datetime.datetime.now(datetime.timezone.utc))
+            self.bot.pg_pool, guild.id, left_at=utcnow())
         print(f"➖ Left a server ({len(self.bot.guilds)} total)", flush=True)
 
     @commands.Cog.listener()
@@ -211,7 +212,7 @@ class ServerCog(commands.Cog):
             if row["guild_id"] not in present:
                 await update_settings(
                     self.bot.pg_pool, row["guild_id"],
-                    left_at=datetime.datetime.now(datetime.timezone.utc))
+                    left_at=utcnow())
 
     # ── background jobs ───────────────────────────────────────────────────────
 
@@ -252,7 +253,7 @@ class ServerCog(commands.Cog):
 
 async def add_waiting_summaries(pool, channel):
     """Record recent summaries that couldn't be dated before. Returns the new scores."""
-    since, added = datetime.datetime.now(datetime.timezone.utc) - WAITING_FOR, 0
+    since, added = utcnow() - WAITING_FOR, 0
     try:
         async for message in channel.history(limit=None, after=since, oldest_first=True):
             if (message.author.id == config.OFFICIAL_WORDLE_BOT_ID
@@ -267,7 +268,7 @@ async def add_waiting_summaries(pool, channel):
 
 async def purge_departed_guilds(pool, now=None):
     """Erase servers that removed the bot more than PURGE_AFTER ago."""
-    cutoff = (now or datetime.datetime.now(datetime.timezone.utc)) - PURGE_AFTER
+    cutoff = (now or utcnow()) - PURGE_AFTER
     async with pool.acquire() as conn:
         rows = await conn.fetch("SELECT * FROM guild_settings WHERE left_at < $1", cutoff)
     for row in rows:

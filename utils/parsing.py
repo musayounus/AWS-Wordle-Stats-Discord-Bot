@@ -10,6 +10,7 @@ from utils.admin_helpers import (
     WORDLE_START,
     current_wordle_number,
     open_puzzles,
+    utcnow,
     validate_wordle_number,
     wordle_date_for_number,
 )
@@ -560,7 +561,7 @@ async def close_day(bot, now=None):
     True if there was a day to close.
     """
     settings = current()
-    now = now or datetime.datetime.now(datetime.timezone.utc)
+    now = now or utcnow()
     local = now.astimezone(ZoneInfo(settings.tz_name))
     if not settings.allow_paste or local.hour < 12:
         return False
