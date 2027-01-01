@@ -2,10 +2,13 @@
 
 # Tests that need a database, and depend on what day it is.
 DATED="test_guild_isolation.py"
+# Tests slow enough to deserve a part of their own.
+ALONE="test_migrations.py"
 # Every other test file, listed by elimination so that a new one can't be forgotten.
-PLAIN=$(ls test_*.py utils/user_resolver.py | grep -vxF "$(tr ' ' '\n' <<<"$DATED")")
+PLAIN=$(ls test_*.py utils/user_resolver.py | grep -vxF "$(tr ' ' '\n' <<<"$DATED $ALONE")")
 
 part plain python -m testing.suite $PLAIN
+for test in $ALONE; do part "${test%.py}" python -m testing.suite "$test"; done
 
 # Both sides of each boundary the bot acts on. 11:00 UTC is when three puzzles are open.
 for now in 2027-01-20T16:00 2027-01-20T11:00 2027-01-18T16:00 2027-02-28T16:00 2027-03-01T16:00 \
