@@ -151,7 +151,16 @@ async def check_the_first_and_the_next_upgrade(m):
     await conn.close()
     before = await m.everything(source)
     m.uses(source, identity)
-    status, out = m.upgrade("origin/main", HOME, python=sys.executable, OLD_SERVICE=OLD)
+    # It changes the data, so the first attempt only says what it would do.
+    status, out = m.upgrade("origin/main", HOME, OLD_SERVICE=OLD)
+    assert status == 1 and "not approved" in out and "Sam" not in out, out
+    assert m.calls(clear=True)[-1] == f"start {OLD}" and m.running() and m.current() is None
+    assert await m.everything(source) == before
+    approval = re.search(r"approve it with ([0-9a-f]{64})", out)[1]
+    assert len(list((m.root / "backups").glob("*.changes"))) == 1
+    shutil.rmtree(m.root / "backups")
+    (m.root / "backups").mkdir()
+    status, out = m.upgrade("origin/main", HOME, approval, python=sys.executable, OLD_SERVICE=OLD)
     assert status == 0 and "== done" in out, out
     assert m.calls(clear=True) == [f"stop {OLD}", "start crownle.service"] and m.running()
     assert await m.everything(source) == before, "the old bot can start again at any time"
@@ -223,7 +232,7 @@ async def check_every_failure_before_discord_goes_back(m):
         (migration, "ALTER TABLE scores ADD COLUMN x INT; SELECT 1 / 0;", "division by zero"),
         (migration, "SET LOCAL row_security = off; ALTER TABLE scores NO FORCE ROW LEVEL SECURITY; "
                     "UPDATE scores SET attempts = 1 WHERE wordle_number = 1700; "
-                    "ALTER TABLE scores FORCE ROW LEVEL SECURITY;", "existing rows changed: scores -1 +1"),
+                    "ALTER TABLE scores FORCE ROW LEVEL SECURITY;", "not approved: scores -1 +1"),
         (migration, "CREATE TABLE notes (guild_id BIGINT, user_id BIGINT);", "public.notes is not one of"),
         ("cogs/crowns.py", "raise RuntimeError('this feature is broken')\n", "Going back"),
         ("bot.py", last.replace("def main():", "def main():\n    return 1", 1), "Going back"),

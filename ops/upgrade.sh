@@ -1,7 +1,7 @@
 #!/bin/bash
 # Put another version of the bot live, on a migrated copy of its database.
 #
-#   ops/upgrade.sh GIT_REF [HOME_GUILD_ID] [EXPECTED_CHANGES]
+#   ops/upgrade.sh GIT_REF [HOME_GUILD_ID] [APPROVAL]
 #
 # Every version has its own folder, packages and database settings under releases/, and
 # `current` points to the one in use. The version that is running, and its database, are only
@@ -13,7 +13,7 @@ trap '' PIPE                # whoever was watching may be gone: that is no reaso
 
 REF=${1:?git ref to deploy}
 HOME_GUILD=${2:-}           # only for a database from before there were several servers
-EXPECTED=${3:-}             # changes to existing rows, exactly as the script reported them
+APPROVAL=${3:-}             # of exactly the changes to the data that it listed before
 ROOT=${CROWNLE_ROOT:-/opt/crownle}
 BACKUPS=${CROWNLE_BACKUPS:-/var/backups/crownle}
 LOG=${CROWNLE_LOG:-/var/log/wordle-bot/bot.log}
@@ -69,7 +69,7 @@ git archive "$sha" | tar -x -C "$new"
 
 as_postgres() {
     (cd "$new" && sudo -n -u postgres env RDS_DBNAME="$RDS_DBNAME" DATABASE_IDENTITY="$DATABASE_IDENTITY" \
-        CROWNLE_REVISION="$sha" "$new/venv/bin/python" -m "$@")
+        CROWNLE_BACKUPS="$BACKUPS" CROWNLE_REVISION="$sha" "$new/venv/bin/python" -m "$@")
 }
 
 point_to() {        # in one step: there is always a whole version behind `current`
@@ -88,7 +88,7 @@ sudo systemctl stop "$OLD_SERVICE"
 as_postgres db.backup "$BACKUPS"
 
 echo "== migrate a copy"
-as_postgres db.recovery upgrade "$HOME_GUILD" "$EXPECTED" | tee "$new/upgrade.log"
+as_postgres db.recovery upgrade "$HOME_GUILD" "$APPROVAL" | tee "$new/upgrade.log"
 { grep -E '^(RDS_DBNAME|DATABASE_IDENTITY)=' "$new/upgrade.log"; echo "CROWNLE_REVISION=$sha"; } > "$new/release.env"
 
 echo "== start"

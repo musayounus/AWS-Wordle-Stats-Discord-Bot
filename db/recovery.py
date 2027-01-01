@@ -5,7 +5,7 @@
     python -m db.recovery swap COPY                   put it in the live one's place
     python -m db.recovery undo PREVIOUS               and back again
     python -m db.recovery discard COPY                delete a quarantined copy
-    python -m db.recovery upgrade [HOME_GUILD] [EXPECTED]    see ops/upgrade.sh
+    python -m db.recovery upgrade [HOME_GUILD] [APPROVED]    see ops/upgrade.sh
 
 Nothing here writes to the live database. A restore fills a new one, which carries a
 quarantine mark from before its first row, and the bot refuses a marked database. There is
@@ -18,6 +18,7 @@ import collections
 import contextlib
 import datetime
 import difflib
+import hashlib
 import json
 import os
 import pathlib
@@ -28,7 +29,7 @@ import tempfile
 import asyncpg
 
 from db import checks
-from db.backup import KEEP, Failed, connect, describe, run, sequences, sha256, utcnow
+from db.backup import FOLDER, KEEP, STAMP, Failed, connect, describe, in_short, run, sequences, sha256, utcnow
 from db.migrate import migrate
 
 HUB = "template1"       # where to stand while databases are created and renamed
@@ -156,7 +157,9 @@ async def restore(dump, identity):
             step("create")
             async with copy(admin, "restored", "template0", manifest["database"]) as name:
                 step("load")
-                run("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-d", name, "-f", sql)
+                # Terse, because the details of an error can quote a player's row.
+                run("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse", "--single-transaction",
+                    "-d", name, "-f", sql)
                 step("verify")
                 conn = await connect(name)
                 try:
@@ -228,28 +231,83 @@ async def discard(name, live):
         await admin.execute(f"DROP DATABASE {quoted(name)}")
 
 
-async def changes(old, new):
-    """What an upgrade did to the rows that were there, as {table: "-gone +new"}."""
+async def rows(conn):
+    """{table: (its columns, [{column: value, as JSON text}])}, without the list of migrations."""
     found = {}
-    for (table,) in await old.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1"):
-        if table == "schema_migrations":
-            continue
-        rows = [[r[0] for r in await c.fetch(
+    for (table,) in await conn.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+                                     "AND tablename <> 'schema_migrations' ORDER BY 1"):
+        columns = [r[0] for r in await conn.fetch(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 "
-            "ORDER BY 1", table)] for c in (old, new)]
-        both = ", ".join(quoted(c) for c in rows[0] if c in rows[1])
-        was, now = [collections.Counter(r[0] for r in await c.fetch(
-            f"SELECT ROW({both})::text FROM {quoted(table)}")) for c in (old, new)]
-        if len(set(rows[0]) - set(rows[1])) or was != now:
-            found[table] = f"-{(was - now).total()} +{(now - was).total()}"
+            "ORDER BY column_name COLLATE \"C\"", table)]
+        values = ", ".join(f"COALESCE(to_jsonb({quoted(c)})::text, 'null')" for c in columns)
+        found[table] = columns, [dict(zip(columns, r[0])) for r in await conn.fetch(
+            f"SELECT ARRAY[{values}]::text[] FROM {quoted(table)}")]
     return found
 
 
-async def upgrade(live, identity, home=None, expected=""):
-    """Migrate a copy of the live database. Returns its name and identity; the live one is only read.
+def changes(before, after, moment):
+    """Everything a migration did to the data, one line each, in an order that is always the same.
 
-    Refuses changes to existing rows, unless they are exactly the `expected` ones.
+    A row that was changed is there twice, as it was (-) and as it is (+). `moment` is the
+    time of the migration, which differs each time and so is written in words. New columns
+    and tables without anything in them are left out: nothing was changed by them.
     """
+    def text(row, columns):
+        return ", ".join(f"{c}={'the time of the migration' if row[c] == moment else row[c]}" for c in columns)
+
+    found = []
+    for table in sorted(before | after):
+        (had, was), (has, now) = before.get(table, ([], [])), after.get(table, ([], []))
+        both = [c for c in had if c in has] or had or has
+        gone, new = (collections.Counter(text(r, both) for r in side) for side in (was, now))
+        found += [f"{table} - {row}" for row in sorted((gone - new).elements())]
+        found += [f"{table} + {row}" for row in sorted((new - gone).elements())]
+        if not (had and has):
+            continue                                        # the whole table came or went
+        for sign, columns, side in (("-", had, was), ("+", has, now)):
+            for column in (c for c in columns if c not in both):
+                values = {text(r, [column]) for r in side}
+                if len(values) > 1:
+                    found += sorted(f"{table} column {sign} {text(r, [column])} where {text(r, both)}" for r in side)
+                elif values - {f"{column}=null"}:
+                    found.append(f"{table} column {sign} {values.pop()} in every row")
+    return found
+
+
+def in_numbers(found):
+    """The same for the log, which others can read: no names, numbers of players or values."""
+    count = collections.Counter(tuple(line.split(" ", 2)[:2]) for line in found)
+    return "; ".join(f"{table} " + (f"-{count[table, '-']} +{count[table, '+']}" if sign != "column" else f"{n} new or old column(s)")
+                     for (table, sign), n in sorted(count.items())
+                     if sign == "column" or sign == "-" or not count[table, "-"])
+
+
+async def migrate_as_approved(conn, role, home, approved):
+    """Migrate the connected copy, and accept no change to its data but exactly the approved one."""
+    before = await rows(conn)
+    step("migrate")
+    await conn.execute(f"SET ROLE {quoted(role)}")
+    applied = await migrate(conn, home)
+    await conn.execute("RESET ROLE")
+    step("compare")
+    found = changes(before, await rows(conn), await conn.fetchval(
+        "SELECT to_jsonb(MAX(applied_at))::text FROM schema_migrations WHERE name = ANY($1)", applied))
+    summary = in_numbers(found) or "nothing"
+    found = [f"migration {name}" for name in applied] + found if found else []
+    number = hashlib.sha256("\n".join(found).encode()).hexdigest() if found else ""
+    if number != (approved or ""):
+        if not found:
+            raise Failed("a change of the data was expected that is not approved for this: it changes nothing")
+        path = pathlib.Path(os.environ.get("CROWNLE_BACKUPS", FOLDER)) / f"crownle-{utcnow():{STAMP}}.changes"
+        with open(os.open(path, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600), "w", encoding="utf-8") as f:
+            f.write("\n".join(found) + "\n")
+        raise Failed(f"this changes data that was there, and that is not approved: {summary}. Every line of it is in "
+                     f"{path}, which holds personal data. Only if each one is meant, approve it with {number}")
+    stop_on(await as_the_bot(conn, role))
+
+
+async def upgrade(live, identity, home=None, approved=""):
+    """Migrate a copy of the live database. Returns its name and identity; the live one is only read."""
     async with hub() as admin:
         source = await connect(live)
         try:
@@ -262,21 +320,12 @@ async def upgrade(live, identity, home=None, expected=""):
             await source.close()
         step("copy")
         async with copy(admin, "live", live, was["database"]) as name:
-            old, new = await connect(live), await connect(name)
+            conn = await connect(name)
             try:
-                stop_on(await differences(new, was))
-                step("migrate")
-                await new.execute(f"SET ROLE {quoted(was['role'])}")
-                await migrate(new, home)
-                await new.execute("RESET ROLE")
-                step("compare")
-                changed = "; ".join(f"{t} {c}" for t, c in (await changes(old, new)).items())
-                if changed != expected:
-                    raise Failed(f"existing rows changed: {changed or 'none'}. Expected: {expected or 'none'}")
-                stop_on(await as_the_bot(new, was["role"]))
+                stop_on(await differences(conn, was))
+                await migrate_as_approved(conn, was["role"], home, approved)
             finally:
-                await old.close()
-                await new.close()
+                await conn.close()
             step("open")
             await admin.execute(f"ALTER DATABASE {quoted(name)} RESET crownle.quarantine")
             return name, (await marks(admin))[name][0]
@@ -308,4 +357,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main(*sys.argv[1:]))
     except (Failed, checks.Unsafe, asyncpg.PostgresError, OSError, IndexError) as e:
-        sys.exit(f"❌ Stopped: {type(e).__name__}: {e}")
+        sys.exit(f"❌ Stopped: {type(e).__name__}: {in_short(e)}")

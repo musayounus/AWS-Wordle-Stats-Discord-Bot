@@ -24,7 +24,7 @@ from db import checks
 FOLDER = "/var/backups/crownle"
 KEEP = datetime.timedelta(days=14)          # as the privacy policy promises
 STAMP = "%Y%m%dT%H%M%SZ"
-NAME = re.compile(r"crownle-(\d{8}T\d{6}Z)\.(dump|json)(\.partial)?")
+NAME = re.compile(r"crownle-(\d{8}T\d{6}Z)\.(dump|json|changes)(\.partial)?")
 USER_SCHEMAS = "NOT IN ('pg_catalog', 'information_schema', 'pg_toast')"
 
 
@@ -34,6 +34,11 @@ class Failed(Exception):
 
 def utcnow():
     return datetime.datetime.now(datetime.timezone.utc)
+
+
+def in_short(error):
+    """An error without PostgreSQL's details, which can quote a row."""
+    return error.args[0] if isinstance(error, asyncpg.PostgresError) and error.args else str(error)
 
 
 def run(*command):
@@ -179,4 +184,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main(*sys.argv[1:2]))
     except (Failed, checks.Unsafe, asyncpg.PostgresError, OSError, KeyError) as e:
-        sys.exit(f"❌ Backup failed: {type(e).__name__}: {e}")
+        sys.exit(f"❌ Backup failed: {type(e).__name__}: {in_short(e)}")

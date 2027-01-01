@@ -64,9 +64,14 @@ The old version and its database are never changed.
 | status 3 | It connected, but isn't healthy. **Don't start the old version:** the new database may already hold results. Repair forward |
 | no answer, for example after a power cut | `current` still points to one whole version with its own database. Run it again |
 
-If existing rows changed, it stops and shows how many per table, for example
-`scores -1 +1`. If that is exactly what the migration is meant to do, pass it as the third
-argument.
+**Changes to the data.** If the migration changes anything that was there, it stops before that
+version is started, and says how many rows per table and where the list is. The list,
+`/var/backups/crownle/crownle-<time>.changes`, has one line for each row as it was and as it would
+be, with every value. It holds personal data: only `postgres` can read it, and it is deleted after
+14 days. Read every line. If each one is meant, run the upgrade again with the 64-character number
+it printed as the third argument. The number belongs to exactly those lines. Another player, value,
+column, server or migration gives another number, and the upgrade is refused again. Results that
+arrive in between are not changes and don't matter.
 
 After a good week, remove the previous version's folder by hand. Its database holds personal
 data, so it has to go within 14 days: see *Deleting a database*.
@@ -81,7 +86,12 @@ alone.
 2. Run `sudo -u postgres python -m db.recovery status` from a checkout with its packages. Put the
    name and identity of the database in use into `/opt/crownle/release.env`.
 3. Rehearse everything on another server with invented data first.
-4. `OLD_SERVICE=<previous>.service ops/upgrade.sh GIT_REF <home server's ID> "<expected changes>"`
+4. `OLD_SERVICE=<previous>.service ops/upgrade.sh GIT_REF <home server's ID> <approval>`
+
+   Without an approval it always stops, because every row is given to the home server. Besides
+   the `guild_id` columns and the home server's settings, only these lines may be in the list: one
+   added co-winner of the Q4 2026 Longest Streak, and a worldwide-results line added to the text of
+   saved *solve* and *hardest* awards. Anything else is a reason to stop.
 5. Disable the previous service and its backup timer. Enable `crownle.service` and
    `crownle-backup.timer`.
 

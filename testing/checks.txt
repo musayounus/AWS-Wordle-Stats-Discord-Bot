@@ -154,6 +154,10 @@ test_recovery.py
     check_corrections_after_a_restore
     check_an_older_backup_of_the_same_run
     check_an_upgrade_leaves_the_live_database_alone
+    check_only_the_approved_change_passes
+    check_added_columns_and_tables_are_part_of_the_approval
+    check_the_first_upgrade_changes_exactly_the_agreed_awards
+    check_errors_from_the_database_show_no_rows
     check_an_interrupted_backup_is_not_a_backup
     check_old_files_go_even_while_backups_fail
     check_only_our_own_old_files_are_deleted

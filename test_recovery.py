@@ -11,6 +11,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
@@ -23,7 +24,7 @@ import asyncpg
 from db import backup, checks, recovery
 from db.backup import Failed
 from db.migrate import migrate
-from test_migrations import HOME, OTHER, ROWS, contents, legacy, structure
+from test_migrations import HOME, NAMES, OTHER, ROWS, contents, legacy, structure
 from testing.database import Databases
 
 DAY = datetime.timedelta(days=1)
@@ -37,6 +38,8 @@ class Place(Databases):
         u = urlsplit(self.admin_dsn)
         os.environ.update(PGHOST=u.hostname, PGUSER=u.username, PGPASSWORD=u.password)
         self.folder = pathlib.Path(tempfile.mkdtemp())
+        self.lists = pathlib.Path(tempfile.mkdtemp())       # of what an upgrade would change
+        os.environ["CROWNLE_BACKUPS"] = str(self.lists)
         conn = await legacy(self)
         self.live = self.made[0]
         await conn.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
@@ -51,6 +54,7 @@ class Place(Databases):
 
     async def __aexit__(self, *exc):
         shutil.rmtree(self.folder)
+        shutil.rmtree(self.lists)
         # The server was empty when this started, so every copy on it was made by the tools here.
         for name in await self.copies():
             await self.admin.execute(f"DROP DATABASE {name} WITH (FORCE)")
@@ -559,8 +563,9 @@ async def check_an_upgrade_leaves_the_live_database_alone(p):
     was = await p.everything(source)
     assert "no home guild" in await refusal(recovery.upgrade(source, identity))
     assert "but this database is" in await refusal(recovery.upgrade(source, p.identity, str(HOME)))
+    _, approved = await listed(p, recovery.upgrade(source, identity, str(HOME)))
     with quiet():
-        name, number = await recovery.upgrade(source, identity, str(HOME))
+        name, number = await recovery.upgrade(source, identity, str(HOME), approved)
     assert number != identity and await p.everything(source) == was
     new = await asyncpg.connect(p.dsn(name))
     await checks.guard(new, number)
@@ -568,17 +573,6 @@ async def check_an_upgrade_leaves_the_live_database_alone(p):
     assert await contents(new, HOME) == before and not any((await contents(new, OTHER)).values())
     await new.close()
 
-    # A migration that touches existing rows needs to have been expected, to the row.
-    async def careless(conn, home):
-        done = await migrate(conn, home)
-        await conn.execute("RESET ROLE")
-        await conn.execute("UPDATE scores SET attempts = 1 WHERE user_id = 1")
-        return done
-
-    with swapped(recovery, migrate=careless):
-        assert "scores -1 +1. Expected: none" in await refusal(recovery.upgrade(source, identity, str(HOME)))
-        with quiet():
-            assert await recovery.upgrade(source, identity, str(HOME), "scores -1 +1")
     bot = await asyncpg.connect(p.dsn(source))
     assert "being accessed by other users" in await refusal(recovery.upgrade(source, identity, str(HOME)))
     await bot.close()
@@ -586,6 +580,160 @@ async def check_an_upgrade_leaves_the_live_database_alone(p):
         marked = await recovery.restore(await p.back_up(), p.identity)
     number = (await recovery.marks(p.admin))[marked][0]
     assert "in quarantine" in await refusal(recovery.upgrade(marked, number)), "no way around the quarantine"
+
+
+def also(sql):
+    """The real migrations, and then something more."""
+    async def run(conn, home):
+        done = await migrate(conn, home)
+        await conn.execute("RESET ROLE")
+        await conn.execute(sql)
+        return done
+    return run
+
+
+async def listed(p, attempt):
+    """(what the refused upgrade would have changed, line by line, the number that approves it)"""
+    why = await refusal(attempt)
+    assert "not approved" in why, why
+    file, number = re.search(r"(\S+\.changes)", why)[1], re.search(r"\b[0-9a-f]{64}\b", why)[0]
+    assert os.stat(file).st_mode & 0o77 == 0, "it holds personal data"
+    return pathlib.Path(file).read_text(encoding="utf-8").splitlines(), number
+
+
+async def check_only_the_approved_change_passes(p):
+    """Every one of these gives "scores -1 +1", and only one of them was looked at."""
+    sam = "UPDATE scores SET attempts = 1 WHERE user_id = 1"
+    with swapped(recovery, migrate=also(sam)):
+        lines, approved = await listed(p, recovery.upgrade(p.live, p.identity))
+        assert lines == [
+            'scores - attempts=3, date="2026-05-24", guild_id=999, id=1, user_id=1, username="Sam", wordle_number=1800',
+            'scores + attempts=1, date="2026-05-24", guild_id=999, id=1, user_id=1, username="Sam", wordle_number=1800']
+        why = await refusal(recovery.upgrade(p.live, p.identity))
+        assert "scores -1 +1" in why and "Sam" not in why and "user_id" not in why, "the log names nobody"
+    for other in ("UPDATE scores SET attempts = 1 WHERE user_id = 2",       # another player
+                  "UPDATE scores SET attempts = 2 WHERE user_id = 1",       # another value
+                  "UPDATE scores SET username = 'Kim' WHERE user_id = 1",   # another column
+                  "UPDATE scores SET guild_id = 111 WHERE user_id = 1",     # another server
+                  "UPDATE scores SET attempts = 1 WHERE wordle_number = 1700",
+                  sam + "; UPDATE fails SET username = 'Kim'",              # the approved one, and one more
+                  "SELECT 1"):                                              # nothing at all
+        with swapped(recovery, migrate=also(other)):
+            assert "not approved" in await refusal(recovery.upgrade(p.live, p.identity, None, approved)), other
+    for wrong in ("scores -1 +1", approved[:-1], approved.upper(), "yes"):
+        with swapped(recovery, migrate=also(sam)):
+            assert "not approved" in await refusal(recovery.upgrade(p.live, p.identity, None, wrong)), wrong
+    assert await p.copies() == []
+    await p.untouched()
+    # Results that arrive between looking and upgrading don't matter: they are not changed.
+    bot = await asyncpg.connect(p.dsn(p.live))
+    await bot.execute("SELECT set_config('app.guild_id', $1, false)", str(HOME))
+    await bot.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
+                      "VALUES (1, 'Sam', 1801, '2026-05-25', 3)")
+    await bot.close()
+    with swapped(recovery, migrate=also(sam.replace("1 WHERE", "1 WHERE wordle_number = 1800 AND"))), quiet():
+        assert await recovery.upgrade(p.live, p.identity, None, approved)
+
+
+async def check_added_columns_and_tables_are_part_of_the_approval(p):
+    for sql, lines in (
+        ("ALTER TABLE fails ADD note TEXT", []),                            # empty, so nothing was changed
+        ("ALTER TABLE fails ADD note TEXT DEFAULT 'x'", ['fails column + note="x" in every row']),
+        ("ALTER TABLE scores ADD half INT; UPDATE scores SET half = attempts / 2 WHERE user_id < 3", None),
+        ("ALTER TABLE guild_settings DROP language", ['guild_settings column - language="en" in every row']),
+        ("UPDATE puzzle_results SET solved = 1", []),
+        ("INSERT INTO puzzle_results VALUES (1, 'CIGAR', '{1,2,3,4,5,6}', 90, 5, 4.50)",
+         ['puzzle_results + answer="CIGAR", average=4.50, guesses=[1, 2, 3, 4, 5, 6], players=5, solved=90, wordle_number=1']),
+        ("UPDATE opt_outs SET opted_out_at = NOW()", None),
+    ):
+        # The copy is thrown away again: these only ask what would be listed.
+        conn = await backup.connect(p.live)
+        attempt = conn.transaction()
+        await attempt.start()
+        before = await recovery.rows(conn)
+        await conn.execute(sql)
+        found = recovery.changes(before, await recovery.rows(conn), await conn.fetchval("SELECT to_jsonb(NOW())::text"))
+        await attempt.rollback()
+        await conn.close()
+        if "half" in sql:
+            assert len(found) == len(p.before[0]["scores"]) and sum("+ half=1 where" in f for f in found) == 1, found[:3]
+        elif "opt_outs" in sql:
+            assert found[1] == "opt_outs + guild_id=999, opted_out_at=the time of the migration, user_id=4", found
+        else:
+            assert found == lines, (sql, found)
+
+
+async def check_the_first_upgrade_changes_exactly_the_agreed_awards(p):
+    """What the owner agreed to for the single-server database, and not a row more."""
+    async def source(*more):
+        conn = await legacy(p)
+        await conn.execute("DELETE FROM period_awards")
+        await conn.execute(
+            "INSERT INTO scores (user_id, username, wordle_number, date, attempts) SELECT u, 'P' || u, 1930 + n, "
+            "DATE '2026-10-01' + n, 4 FROM generate_series(0, 91) n, generate_series(10, 12) u WHERE u < 12 OR n > 0")
+        for award in ("'streak', 10, 'P10', 92, '**92** days in a row', 92", "'champion', 11, 'P11', 90.1, 'x', 92",
+                      "'solve', 11, 'P11', 2, '2/6 on Wordle #1964 (x)', 92", "'hardest', NULL, NULL, 6.2, 'Wordle #1973 (x)', 5"):
+            await conn.execute("INSERT INTO period_awards (period_type, year, period, category, user_id, username, metric, "
+                               f"detail, games_played) VALUES ('quarter', 2026, 4, {award})")
+        await conn.execute("UPDATE period_awards SET recorded_at = '2027-01-01 00:01+03'")
+        for sql in more:
+            await conn.execute(sql)
+        identity = await conn.fetchval(checks.IDENTITY)
+        await conn.close()
+        return p.made[-1], identity
+
+    lines, approved = await listed(p, recovery.upgrade(*await source(), str(HOME)))
+    awards = [line for line in lines if line.startswith("period_awards") and "column" not in line]
+    assert [line.split()[1] for line in awards] == ["-", "-", "+", "+", "+"], awards
+    assert sum("P10" in line for line in awards) == 0, "the winner who was there isn't touched"
+    assert [line for line in awards if '"streak"' in line] == [
+        'period_awards + category="streak", detail="**92** days in a row", games_played=92, metric=92, period=4, '
+        'period_type="quarter", recorded_at=the time of the migration, user_id=11, username="P11", year=2026']
+    worded = [line for line in awards if '"streak"' not in line]
+    for category in ("solve", "hardest"):
+        was, now = (next(w for w in worded if f'"{category}"' in w and w.split()[1] == sign) for sign in "-+")
+        assert "Worldwide" in now and re.sub(r"\\n🌍[^\"]*", "", now).replace(" + ", " - ", 1) == was, "only a line is added"
+    rest = [line for line in lines if line not in awards]
+    assert rest[:len(NAMES)] == [f"migration {n}" for n in NAMES], rest
+    others = [line for line in rest[len(NAMES):] if " column + guild_id=999 in every row" not in line]
+    assert [line.split(" ")[0] for line in others] == ["guild_settings"] and "joined_at=the time of the migration" in others[0], others
+
+    # The same database again, later: the same number. Any other outcome: another one.
+    await asyncio.sleep(1.1)
+    assert (await listed(p, recovery.upgrade(*await source(), str(HOME))))[1] == approved
+    for more in ("UPDATE scores SET user_id = 13 WHERE user_id = 11",       # someone else shares the streak
+                 "INSERT INTO banned_users (user_id, username) VALUES (11, 'P11')",         # nobody does
+                 "INSERT INTO scores (user_id, username, wordle_number, date, attempts) "   # a third one does
+                 "VALUES (12, 'P12', 1930, '2026-10-01', 4)"):
+        assert "not approved" in await refusal(recovery.upgrade(*await source(more), str(HOME), approved)), more
+    assert "not approved" in await refusal(recovery.upgrade(*await source(), str(OTHER), approved)), "another home"
+    name, identity = await source()
+    with quiet():
+        assert await recovery.upgrade(name, identity, str(HOME), approved)
+
+
+async def check_errors_from_the_database_show_no_rows(p):
+    with swapped(recovery, migrate=also("INSERT INTO banned_users (guild_id, user_id, username) VALUES (999, 3, 'Kim')")):
+        why = await refusal(recovery.upgrade(p.live, p.identity))
+        assert "duplicate key" in why, why
+        try:
+            with quiet():
+                await recovery.upgrade(p.live, p.identity)
+        except asyncpg.PostgresError as e:
+            assert "(999, 3)" in str(e) and "3" not in backup.in_short(e), backup.in_short(e)
+    # Nor does psql, which would quote the line it stumbled over.
+    dump, real = await p.back_up(), recovery.run
+
+    def spoiled(*command):
+        out = real(*command)
+        if command[0] == "pg_restore":
+            sql = pathlib.Path(command[2])
+            sql.write_text(sql.read_text(encoding="utf-8").replace("\tSam\t1800\t", "\tSam\tnot a number\t", 1), encoding="utf-8")
+        return out
+
+    with swapped(recovery, run=spoiled):
+        why = await refusal(recovery.restore(dump, p.identity))
+    assert "psql failed" in why and "Sam" not in why, why
 
 
 # ── keeping and sending backups ───────────────────────────────────────────────
@@ -636,6 +784,7 @@ async def check_only_our_own_old_files_are_deleted(p):
         ("crownle-20270119T033000Z.dump", False), ("crownle-20280101T033000Z.dump", False),
         ("pre-upgrade-20261001T000000.dump", False), ("crownle-20261231T033000Z.dump.txt", False),
         ("xcrownle-20261231T033000Z.dump", False), ("notes.json", False),
+        ("crownle-20261231T033000Z.changes", True), ("crownle-20270119T033000Z.changes", False),
     ):
         (p.folder / name).write_text("x")
         os.utime(p.folder / name, (0, 0))                   # its own date says nothing
