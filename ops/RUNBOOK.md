@@ -112,7 +112,14 @@ In the backup before the first upgrade `revision` is `null`, unless somebody who
 that it is the single-server schema.
 
 A backup stops with an error if the database is not the one in `release.env`, or is in quarantine.
-Tables that aren't Crownle's are in the dump too, and are listed as a warning. Settings and
+
+**Anything that isn't Crownle's never leaves the computer.** If there is a table, view, function,
+sequence, type, large object, foreign server or subscription that isn't ours, the backup is made and
+kept locally, but not uploaded, and ends with an error that lists what it found. There is no setting to
+allow it: remove the object, or move it to a database of its own. The bot refuses to start with such a
+database too. What an installed extension brings along doesn't count.
+
+Settings and
 permissions given to the database itself (`ALTER DATABASE … SET`, `GRANT … ON DATABASE`) are not in a
 dump. The manifest records them, and a copy without them is refused, so they have to be set by hand or
 removed first.

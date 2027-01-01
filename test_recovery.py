@@ -941,6 +941,66 @@ async def check_only_our_own_old_files_are_deleted(p):
         [*kept, "crownle-20261230T033000Z.dump", "crownle-20261229T033000Z.dump"])
 
 
+async def check_nothing_of_others_is_ever_uploaded(p):
+    sent = []
+
+    async def nightly():
+        settings = {"RDS_DBNAME": p.live, "DATABASE_IDENTITY": p.identity, "BACKUP_BUCKET": "synthetic"}
+        with swapped(os, environ={**os.environ, **settings}), swapped(__import__("boto3"), client=lambda *_, **__: None), \
+                swapped(backup, upload=lambda _client, _bucket, dump: sent.append(dump.name)), quiet() as out:
+            while True:
+                try:
+                    await backup.main(p.folder)
+                    return out.getvalue()
+                except FileExistsError:             # the same second
+                    await asyncio.sleep(0.2)
+
+    assert "Backup complete" in await nightly() and len(sent) == 1
+    c = await asyncpg.connect(p.dsn(p.live, admin=True))
+    for made, removed, named in (
+        ("CREATE SCHEMA billing; CREATE TABLE billing.invoices (id SERIAL)", "DROP SCHEMA billing CASCADE", "billing.invoices is not"),
+        ("CREATE VIEW all_scores AS SELECT 1", "DROP VIEW all_scores", "public.all_scores is not"),
+        ("CREATE SEQUENCE theirs", "DROP SEQUENCE theirs", "sequence public.theirs is not"),
+        ("CREATE FUNCTION theirs() RETURNS INT LANGUAGE sql AS 'SELECT 1'", "DROP FUNCTION theirs", "function theirs() is not"),
+        ("CREATE TYPE theirs AS (secret TEXT)", "DROP TYPE theirs", "type theirs is not"),
+        ("CREATE TYPE theirs AS ENUM ('a')", "DROP TYPE theirs", "type theirs is not"),
+        ("SELECT lo_from_bytea(4711, 'secret')", "SELECT lo_unlink(4711)", "1 large object(s)"),
+        ("CREATE EXTENSION postgres_fdw; CREATE SERVER theirs FOREIGN DATA WRAPPER postgres_fdw",
+         "DROP EXTENSION postgres_fdw CASCADE", "foreign server theirs"),
+        ("CREATE SUBSCRIPTION theirs CONNECTION 'password=secret' PUBLICATION x WITH (connect = false)",
+         "ALTER SUBSCRIPTION theirs SET (slot_name = NONE); DROP SUBSCRIPTION theirs", "subscription theirs"),
+    ):
+        for part in made.split("; "):
+            await c.execute(part)
+        before = len(list(p.folder.glob("*.dump")))
+        why = await refusal(nightly())
+        assert "NOT uploaded" in why and len(sent) == 1, made
+        assert len(list(p.folder.glob("*.dump"))) == before + 1, "kept here, where it isn't anyone else's business"
+        # The bot sees it too, with its own rights.
+        bot = await asyncpg.connect(p.dsn(p.live))
+        found = await checks.unexpected_objects(bot)
+        assert len(found) == 1 and named in found[0], (made, found)
+        await bot.close()
+        for part in removed.split("; "):
+            await c.execute(part)
+    assert "Backup complete" in await nightly() and len(sent) == 2, "and as soon as it is gone, they go out again"
+    # Dropped while the backup is being made: it is still in the dump, so it still counts.
+    # (A table can't be: the backup holds a lock on each of them.)
+    await c.execute("CREATE FUNCTION theirs() RETURNS INT LANGUAGE sql AS 'SELECT 1'")
+    await asyncio.sleep(1.1)                                # so that one attempt is enough
+    real = backup.run
+
+    def dropped_meanwhile(*command):
+        out = real(*command)
+        if "-Fc" in command:
+            subprocess.run(["psql", "-Xqc", "DROP FUNCTION theirs", p.live], check=True)
+        return out
+
+    with swapped(backup, run=dropped_meanwhile):
+        assert "NOT uploaded" in await refusal(nightly()) and len(sent) == 2
+    await c.close()
+
+
 async def check_both_files_are_sent_with_their_checksum(p):
     dump, sent = await p.back_up(), []
 

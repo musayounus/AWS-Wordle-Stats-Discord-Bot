@@ -52,15 +52,32 @@ async def guard(conn, identity):
 
 async def unexpected_objects(conn):
     """Whatever Crownle didn't make: others may depend on it, or it may reach around the policies."""
-    found = [f"{r['name']} is not one of Crownle's tables" for r in await conn.fetch(f"""
-        SELECT format('%s.%s', relnamespace::regnamespace, relname) AS name FROM pg_class c
-        WHERE relkind IN ('r', 'p', 'v', 'm', 'f') AND {OWN.format('c', 'pg_class')}
-          AND relnamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-          AND NOT (relkind = 'r' AND relnamespace = 'public'::regnamespace AND relname = ANY($1))
-        ORDER BY 1""", [*GUILD_TABLES, *SHARED_TABLES])]
-    return found + [f"function {r['name']} runs with its owner's rights" for r in await conn.fetch(f"""
-        SELECT oid::regprocedure::text AS name FROM pg_proc p WHERE prosecdef AND {OWN.format('p', 'pg_proc')}
-          AND pronamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema') ORDER BY 1""")]
+    theirs = "{0}::regnamespace::text NOT IN ('pg_catalog', 'information_schema', 'pg_toast')"
+    found = []
+    for query, *args in (
+        (f"""SELECT format('%s.%s is not one of Crownle''s tables', relnamespace::regnamespace, relname) FROM pg_class c
+             WHERE relkind IN ('r', 'p', 'v', 'm', 'f') AND {OWN.format('c', 'pg_class')} AND {theirs.format('relnamespace')}
+               AND NOT (relkind = 'r' AND relnamespace = 'public'::regnamespace AND relname = ANY($1))
+             ORDER BY 1""", [*GUILD_TABLES, *SHARED_TABLES]),
+        (f"""SELECT format('function %s %s', oid::regprocedure,
+                           CASE WHEN prosecdef THEN 'runs with its owner''s rights' ELSE 'is not Crownle''s' END)
+             FROM pg_proc p WHERE {OWN.format('p', 'pg_proc')} AND {theirs.format('pronamespace')} ORDER BY 1""",),
+        # A sequence that no table numbers its rows with, and types besides the ones every table has.
+        (f"""SELECT format('sequence %s.%s is not Crownle''s', relnamespace::regnamespace, relname) FROM pg_class c
+             WHERE relkind = 'S' AND {OWN.format('c', 'pg_class')} AND {theirs.format('relnamespace')}
+               AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.classid = 'pg_class'::regclass
+                               AND d.refobjsubid > 0 AND d.deptype IN ('a', 'i')) ORDER BY 1""",),
+        (f"""SELECT format('type %s is not Crownle''s', oid::regtype) FROM pg_type t
+             WHERE (typtype IN ('d', 'e', 'r') OR EXISTS (SELECT 1 FROM pg_class WHERE oid = typrelid AND relkind = 'c'))
+               AND {OWN.format('t', 'pg_type')} AND {theirs.format('typnamespace')} ORDER BY 1""",),
+        # These can hold other people's data or passwords, and belong to no schema.
+        ("SELECT format('%s large object(s)', COUNT(*)) FROM pg_largeobject_metadata HAVING COUNT(*) > 0",),
+        ("SELECT format('foreign server %s', srvname) FROM pg_foreign_server ORDER BY 1",),
+        ("SELECT format('subscription %s', subname) FROM pg_subscription "
+         "WHERE subdbid = (SELECT oid FROM pg_database WHERE datname = current_database()) ORDER BY 1",),
+    ):
+        found += [r[0] for r in await conn.fetch(query, *args)]
+    return found
 
 
 def expected_migrations():

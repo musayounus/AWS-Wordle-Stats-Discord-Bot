@@ -3,8 +3,9 @@
     python -m db.backup [FOLDER]      as a PostgreSQL superuser, every night
 
 Reads the same RDS_DBNAME and DATABASE_IDENTITY as the bot, so it can't back up another
-database unnoticed. With BACKUP_BUCKET set, both files go to S3 as well. Connects the way
-psql does: over the local socket, or wherever PGHOST and PGUSER point.
+database unnoticed. With BACKUP_BUCKET set, both files go to S3 as well, unless there is
+anything in the database that isn't Crownle's: that never leaves this computer. Connects the
+way psql does: over the local socket, or wherever PGHOST and PGUSER point.
 """
 import asyncio
 import base64
@@ -122,10 +123,10 @@ async def back_up(folder, name, identity):
             snapshot = f"--snapshot={await conn.fetchval('SELECT pg_export_snapshot()')}"
             before = await sequences(conn)
             manifest = await describe(conn, snapshot)
+            manifest["foreign"] = await checks.unexpected_objects(conn)
             run("pg_dump", "-Fc", snapshot, "-f", unfinished, name)
         # Sequences don't belong to a snapshot, so the dump has a value from in between.
         manifest["sequences"] = {"from": before, "to": await sequences(conn)}
-        manifest["foreign"] = await checks.unexpected_objects(conn)
     except BaseException:
         unfinished.unlink()
         raise
@@ -173,12 +174,14 @@ def upload(client, bucket, dump):
 async def main(folder=FOLDER):
     removed = expire(folder, utcnow())      # first, because it is due even if the rest fails
     dump = await back_up(folder, os.environ["RDS_DBNAME"], os.environ.get("DATABASE_IDENTITY"))
-    if bucket := os.environ.get("BACKUP_BUCKET"):
-        import boto3
-        upload(boto3.client("s3", region_name=os.environ.get("AWS_REGION", "eu-central-1")), bucket, dump)
     manifest = json.loads(dump.with_suffix(".json").read_text(encoding="utf-8"))
     for thing in manifest["foreign"]:
         print(f"⚠️ Also in this database: {thing}")
+    if bucket := os.environ.get("BACKUP_BUCKET"):
+        if manifest["foreign"]:
+            raise Failed(f"{dump} was made but NOT uploaded, because it holds more than Crownle's data")
+        import boto3
+        upload(boto3.client("s3", region_name=os.environ.get("AWS_REGION", "eu-central-1")), bucket, dump)
     print(f"Backup complete: {dump} ({manifest['size']} bytes, "
           f"{sum(t['rows'] for t in manifest['tables'].values())} rows), {len(removed)} old file(s) deleted", flush=True)
 
