@@ -1,0 +1,119 @@
+"""Databases for tests, in a PostgreSQL server that is provably disposable.
+
+The tests drop databases and roles. That is only safe on a server made for the purpose, and
+an address, a setting or a name can't prove that on its own: localhost can be a tunnel to a
+real server. So testing/run.sh starts a new one on a network with no way in or out, and
+`require_disposable` refuses to go on unless everything seen from the inside agrees.
+"""
+import os
+import pathlib
+import secrets
+import socket
+import time
+from urllib.parse import urlsplit, urlunsplit
+
+import asyncpg
+
+MAX_AGE = 3600      # seconds since the server's data directory was created
+OUTSIDE = (("1.1.1.1", 443), ("8.8.8.8", 53))
+REAL_SETTINGS = ("DISCORD_BOT_TOKEN", "DATABASE_URL", "RDS_", "AWS_")
+
+
+class NotDisposable(Exception):
+    pass
+
+
+def outside_is_reachable():
+    for address in OUTSIDE:
+        try:
+            socket.create_connection(address, timeout=1).close()
+            return True
+        except OSError:
+            pass
+    return False
+
+
+def objections(server, environ, token, reachable, env_file):
+    """Every reason not to trust this server and this process with a DROP statement."""
+    found = []
+    if server["version"] // 10000 != 17:
+        found.append(f"PostgreSQL {server['version'] // 10000}, not 17")
+    if not 0 <= server["age"] <= MAX_AGE:
+        found.append(f"its data directory was created {server['age']:.0f} seconds ago")
+    if not token or server["token"] != token:
+        found.append("it was not started for this run")
+    if server["databases"]:
+        found.append(f"it already holds {server['databases']}")
+    if server["roles"]:
+        found.append(f"it already has the roles {server['roles']}")
+    if reachable:
+        found.append("this process can reach the internet")
+    if env_file:
+        found.append("there is a .env file here")
+    found += [f"{name} is set" for name in sorted(environ) if name.startswith(REAL_SETTINGS)]
+    return found
+
+
+async def inspect(conn):
+    return {
+        "version": await conn.fetchval("SELECT current_setting('server_version_num')::int"),
+        # The upper half of the system identifier is the moment initdb ran. It can't be set.
+        "age": time.time() - await conn.fetchval(
+            "SELECT (system_identifier >> 32) FROM pg_control_system()"),
+        "token": await conn.fetchval("SELECT current_setting('crownle.test_run', true)"),
+        "databases": await conn.fetchval(
+            "SELECT string_agg(datname, ', ') FROM pg_database "
+            "WHERE datname NOT IN ('postgres', 'template0', 'template1')"),
+        "roles": await conn.fetchval(
+            "SELECT string_agg(rolname, ', ') FROM pg_roles "
+            "WHERE rolname <> 'postgres' AND rolname NOT LIKE 'pg\\_%'"),
+    }
+
+
+async def require_disposable(conn):
+    found = objections(
+        await inspect(conn), os.environ, os.environ.get("CROWNLE_TEST_RUN"),
+        outside_is_reachable(), pathlib.Path(".env").exists())
+    if found:
+        raise NotDisposable("Refusing to touch this database server: " + "; ".join(found)
+                            + ". Use testing/run.sh.")
+
+
+class Databases:
+    """Creates databases owned by one ordinary role, and removes exactly those.
+
+        async with Databases() as dbs:
+            dsn = await dbs.create()
+    """
+
+    async def __aenter__(self):
+        self.admin_dsn = os.environ["TEST_ADMIN_DSN"]
+        self.admin = await asyncpg.connect(self.admin_dsn)
+        self.made, self.role = [], None
+        try:
+            await require_disposable(self.admin)
+            # Random names, so there is never anything to drop beforehand.
+            role = f"crownle_selftest_{secrets.token_hex(4)}"
+            await self.admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'selftest'")
+            self.role = role
+        except BaseException:
+            await self.admin.close()
+            raise
+        return self
+
+    async def create(self):
+        name = f"{self.role}_{len(self.made)}"
+        await self.admin.execute(f"CREATE DATABASE {name} OWNER {self.role}")
+        self.made.append(name)
+        return self.dsn(name)
+
+    def dsn(self, name, admin=False):
+        u = urlsplit(self.admin_dsn)
+        login = f"{u.username}:{u.password}" if admin else f"{self.role}:selftest"
+        return urlunsplit((u.scheme, f"{login}@{u.hostname}:{u.port or 5432}", f"/{name}", "", ""))
+
+    async def __aexit__(self, *exc):
+        for name in self.made:
+            await self.admin.execute(f"DROP DATABASE {name} WITH (FORCE)")
+        await self.admin.execute(f"DROP ROLE {self.role}")
+        await self.admin.close()

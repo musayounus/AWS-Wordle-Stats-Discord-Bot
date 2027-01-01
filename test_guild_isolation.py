@@ -1,17 +1,16 @@
 """Two servers, one database: nothing may cross between them.
 
-Run: TEST_ADMIN_DSN=postgres://postgres:pw@localhost:5432/postgres python test_guild_isolation.py
+Run: testing/run.sh -- python test_guild_isolation.py
 
-Needs a throwaway PostgreSQL 17 and a superuser DSN. Creates its own role and database
-and drops them afterwards. Skipped when TEST_ADMIN_DSN is not set.
+Needs the disposable PostgreSQL 17 that script starts, and refuses to run anywhere else.
+CROWNLE_TEST_NOW sets the moment it pretends to be, e.g. 2027-04-01T16:00 (UTC).
 """
 import asyncio
+import contextlib
 import datetime
-import os
 import re
 import sys
 import types
-from urllib.parse import urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 import asyncpg
@@ -30,6 +29,8 @@ from cogs.streaks import StreaksCog
 from cogs.versus import VersusCog
 from db.migrate import MIGRATIONS, migrate
 from db.pool import bind_guild
+from testing import doubles
+from testing.database import Databases
 from utils import achievements, awards, guild_context as gc, worldwide
 from utils.admin_helpers import open_puzzles, wordle_date_for_number
 from utils.guild_data import GUILD_TABLES, delete_guild, delete_player
@@ -39,7 +40,7 @@ from utils.parsing import close_day, find_result, is_timely
 UTC = datetime.timezone.utc
 A, B, HOME = 111, 222, 999
 SAM, ALEX, KIM = (100000000000000001, 100000000000000002, 100000000000000003)
-NOW = datetime.datetime.now(UTC).replace(hour=0, minute=5, second=0, microsecond=0)
+NOW = doubles.NOW.replace(hour=0, minute=5)
 TODAY = (NOW.date() - datetime.date(2021, 6, 19)).days
 _ids = iter(range(10_000, 99_999))
 
@@ -125,15 +126,19 @@ class World:
     """A migrated database and a bot, with two fresh servers."""
 
     async def __aenter__(self):
-        dsn = os.environ["TEST_ADMIN_DSN"]
-        self.admin = await asyncpg.connect(dsn)
-        await self.admin.execute("DROP DATABASE IF EXISTS crownle_selftest")
-        await self.admin.execute("DROP ROLE IF EXISTS crownle_selftest")
-        await self.admin.execute("CREATE ROLE crownle_selftest LOGIN PASSWORD 'selftest'")
-        await self.admin.execute("CREATE DATABASE crownle_selftest OWNER crownle_selftest")
-        u = urlsplit(dsn)
-        self.dsn = urlunsplit((u.scheme, f"crownle_selftest:selftest@{u.hostname}:{u.port or 5432}",
-                               "/crownle_selftest", "", ""))
+        self.stack = contextlib.AsyncExitStack()
+        try:
+            self.dbs = await self.stack.enter_async_context(Databases())
+            self.stack.enter_context(doubles.clock_at(doubles.NOW))
+            self.internet = self.stack.enter_context(doubles.no_internet(TODAY))
+            await self.open()
+        except BaseException:
+            await self.stack.aclose()
+            raise
+        return self
+
+    async def open(self):
+        self.dsn = await self.dbs.create()
         # Start from the single-server schema with a row in it, as production did.
         conn = await asyncpg.connect(self.dsn)
         await conn.execute(open("db/migrations/000_baseline.sql", encoding="utf-8").read())
@@ -151,13 +156,6 @@ class World:
         assert await migrate(conn) == [], "running it again must do nothing"
         await conn.close()
 
-        # Never the real site: the world averages 4.5 on every puzzle, and it is CRANE.
-        async def download():
-            return {str(n): {"num": n, "answer": "CRANE", "sample": 1_800_000,
-                             "individual": [0, 5, 15, 30, 25, 15], "cumulative": [0, 5, 20, 50, 75, 90]}
-                    for n in range(1700, TODAY + 1)}
-        worldwide.download = download
-
         self.pool = await asyncpg.create_pool(self.dsn, min_size=1, max_size=3, setup=bind_guild)
         gc._cache.clear()
         gc.use(None)
@@ -169,14 +167,12 @@ class World:
         self.b = Guild(B, [user(SAM, "Sam in B"), user(KIM, "Kim")])
         self.ca, self.cb = Channel(1), Channel(2)
         self.channels.update({1: self.ca, 2: self.cb})
-        return self
 
     async def __aexit__(self, *exc):
         gc.use(None)
         await self.pool.close()
-        await self.admin.execute("DROP DATABASE crownle_selftest")
-        await self.admin.execute("DROP ROLE crownle_selftest")
-        await self.admin.close()
+        await self.stack.aclose()
+        assert exc[0] or not self.internet, f"tried to use the internet: {self.internet}"
 
     async def scores(self, gid):
         with gc.using(await gc.get_settings(self.pool, gid)):
@@ -694,9 +690,7 @@ async def check_each_server_speaks_its_own_language(w):
 
 async def check_past_streak_ties_are_credited(w):
     """The upgrade credits everyone who also played every day, on awards already saved."""
-    await w.admin.execute("DROP DATABASE IF EXISTS crownle_selftest_old")
-    await w.admin.execute("CREATE DATABASE crownle_selftest_old OWNER crownle_selftest")
-    c = await asyncpg.connect(w.dsn.rsplit("/", 1)[0] + "/crownle_selftest_old")
+    c = await asyncpg.connect(await w.dbs.create())
     try:
         await c.execute((MIGRATIONS / "000_baseline.sql").read_text(encoding="utf-8"))
         days = [datetime.date(2026, 10, 1) + datetime.timedelta(days=k) for k in range(92)]
@@ -714,7 +708,6 @@ async def check_past_streak_ties_are_credited(w):
             ("average", 4, 1), ("streak", 0, 1), ("streak", 4, 1), ("streak", 4, 2)], rows
     finally:
         await c.close()
-        await w.admin.execute("DROP DATABASE crownle_selftest_old")
 
 
 async def check_an_open_puzzles_answer_stays_secret(w):
@@ -794,11 +787,11 @@ async def check_deleting_and_purging_servers(w):
             await delete_guild(c)
     assert await w.scores(A) == {} and await w.scores(B) == b_before
 
-    now = datetime.datetime.now(UTC)
+    now = doubles.NOW
     await gc.update_settings(w.pool, B, left_at=now - datetime.timedelta(days=31))
     await gc.update_settings(w.pool, HOME, left_at=now - datetime.timedelta(days=29))
     assert await purge_departed_guilds(w.pool) == 1
-    owner = await asyncpg.connect(os.environ["TEST_ADMIN_DSN"].rsplit("/", 1)[0] + "/crownle_selftest")
+    owner = await asyncpg.connect(w.dbs.dsn(w.dbs.made[0], admin=True))
     left = {r[0] for r in await owner.fetch("SELECT DISTINCT guild_id FROM scores")}
     assert B not in left and HOME in left, left
     await owner.close()
@@ -816,9 +809,6 @@ async def check_formats_and_days(_w):
 
 
 async def main():
-    if not os.environ.get("TEST_ADMIN_DSN"):
-        print("skipped: TEST_ADMIN_DSN is not set")
-        return
     async with World() as w:
         # In file order: later checks build on the scores earlier ones recorded.
         for name, fn in list(globals().items()):
