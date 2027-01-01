@@ -11,7 +11,7 @@ from utils import admin_helpers, awards, worldwide
 UTC = datetime.timezone.utc
 ORDINARY = "2027-01-20T16:00"       # a Wednesday, in the middle of a month
 
-# The moment the tests pretend it is.
+# The moment the tests pretend it is. testing/parts.sh runs them at several.
 NOW = datetime.datetime.fromisoformat(
     os.environ.get("CROWNLE_TEST_NOW") or ORDINARY).replace(tzinfo=UTC)
 

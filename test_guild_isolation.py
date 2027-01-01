@@ -186,6 +186,33 @@ class World:
                 return await c.fetchval(f"SELECT COUNT(*) FROM {table}")
 
 
+def kind(post):
+    """What an automatic post is, so a test can say exactly which ones it expects."""
+    if isinstance(post, str):
+        return "congratulations" if "Congratulations" in post else "note"
+    if "Leaderboard" in post.title:
+        return "daily board" if post.footer.text else "monthly recap"   # only one has the tip
+    for name, pattern in (("quarter awards", r"Q\d \d{4} Awards"), ("year awards", r"🏆 \d{4} Awards"),
+                          ("month awards", r"Awards")):
+        if re.search(pattern, post.title):
+            return name
+    return post.title
+
+
+def first_day_posts():
+    """What a balanced server gets for yesterday's puzzle when it is the only one on record.
+
+    One daily board on any date. Where yesterday ended a quarter or a year, awards follow
+    even for a single day of play: that is how it works today, not how it should (CC-05).
+    """
+    posts = ["daily board"]
+    if NOW.day == 1 and NOW.month in (1, 4, 7, 10):
+        posts.append("quarter awards")
+        if NOW.month == 1:
+            posts.append("year awards")
+    return posts
+
+
 # ── tests ─────────────────────────────────────────────────────────────────────
 
 async def check_no_server_means_no_access(w):
@@ -244,7 +271,7 @@ async def check_same_player_same_puzzle_two_servers(w):
     text = str(board.to_dict()) + str(crowns.to_dict())
     assert "Sam" in text and "Alex" in text and "Kim" not in text and "Sam in B" not in text
     # Balanced: exactly one board, and no "personal best" for a first ever game.
-    assert len(w.ca.sent) == 1 and "Leaderboard" in w.ca.sent[0].title
+    assert [kind(m) for m in w.ca.sent] == first_day_posts(), [kind(m) for m in w.ca.sent]
 
     # The same summary twice changes nothing.
     again = summary(w.a, w.ca, [f"👑 1/6: <@{ALEX}>"])
@@ -305,7 +332,7 @@ async def check_paste_only_server_gets_crowns_and_a_board(w):
         assert await close_day(w.bot, NOW.replace(hour=12))
         assert not await close_day(w.bot, NOW.replace(hour=13)), "only once"
     assert await w.count(gid, "crowns") == 1 and await w.count(gid, "uncontended_crowns") == 1
-    assert len(ch.sent) == 1 and "Leaderboard" in ch.sent[0].title
+    assert [kind(m) for m in ch.sent] == first_day_posts(), [kind(m) for m in ch.sent]
 
 
 async def check_players_are_told_late_results_count(w):
@@ -318,7 +345,8 @@ async def check_players_are_told_late_results_count(w):
         w.bot.tree = types.SimpleNamespace(walk_commands=lambda: [])
         with gc.using(s):
             await HelpCog.help_command.callback(HelpCog(w.bot), i)
-        return ch.sent[-1].footer.text or "", " ".join(f.value for f in i.replies[0].fields)
+        assert [kind(m) for m in ch.sent] == first_day_posts(), [kind(m) for m in ch.sent]
+        return ch.sent[0].footer.text or "", " ".join(f.value for f in i.replies[0].fields)
 
     for text in await told(2121):
         assert "finished late" in text.lower() and "paste" in text, text
