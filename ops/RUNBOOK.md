@@ -49,6 +49,9 @@ under another account, on another computer, or from before this version is not n
 
     ops/upgrade.sh GIT_REF
 
+Once the bot is stopped, Ctrl+C is ignored: the script always ends by itself, within a minute or two,
+with one version running. If the connection to the server is lost, it goes back to the old version.
+
 It builds the version in its own folder while the bot goes on, stops the bot, makes a backup,
 copies the database, migrates the copy, compares every existing row, and starts the new version.
 The old version and its database are never changed.
@@ -93,7 +96,10 @@ rows and a SHA-256 per table, the sequences, the owners and the complete schema.
 are made from the same snapshot, while the bot goes on.
 
 A backup stops with an error if the database is not the one in `release.env`, or is in quarantine.
-Tables that aren't Crownle's are in the dump too, and are listed as a warning.
+Tables that aren't Crownle's are in the dump too, and are listed as a warning. Settings and
+permissions given to the database itself (`ALTER DATABASE … SET`, `GRANT … ON DATABASE`) are not in a
+dump. The manifest records them, and a copy without them is refused, so they have to be set by hand or
+removed first.
 
 Files in `/var/backups/crownle` are deleted after 14 days, by the time in their name. Only files
 named exactly like ours are touched.

@@ -154,6 +154,8 @@ test_recovery.py
     check_corrections_after_a_restore
     check_an_older_backup_of_the_same_run
     check_an_upgrade_leaves_the_live_database_alone
+    check_an_interrupted_backup_is_not_a_backup
+    check_old_files_go_even_while_backups_fail
     check_only_our_own_old_files_are_deleted
     check_both_files_are_sent_with_their_checksum
 test_seasons.py
@@ -208,6 +210,7 @@ test_upgrade.py
     check_every_failure_before_discord_goes_back
     check_after_discord_nothing_goes_back
     check_being_killed_leaves_one_whole_version
+    check_an_interrupted_upgrade_still_ends_with_one_version
     check_the_bot_and_its_backup_read_the_same_settings
 utils/user_resolver.py
     '@ECLIPSE'

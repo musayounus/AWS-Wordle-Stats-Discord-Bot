@@ -213,9 +213,11 @@ async def undo(previous, live, identity):
         if not known.get(live, (None, None))[1]:
             raise Failed(f"{live} is not in quarantine, so it may have been used")
         name = new_name("restored")
+        step("put back")
         async with admin.transaction():
             await admin.execute(f"ALTER DATABASE {quoted(live)} RENAME TO {quoted(name)}")
             await admin.execute(f"ALTER DATABASE {quoted(previous)} RENAME TO {quoted(live)}")
+            step("before the commit")
         return name
 
 

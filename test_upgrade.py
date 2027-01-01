@@ -276,6 +276,45 @@ async def check_being_killed_leaves_one_whole_version(m):
     assert status == 0, out
 
 
+async def check_an_interrupted_upgrade_still_ends_with_one_version(m):
+    """Ctrl+C, a closing terminal and `kill`, to the script alone or to everything it started."""
+    old, database, before = await settled(m)
+    everyone, script = os.killpg, os.kill
+    for sign, moment, whom, watching in (
+        *[(signal.SIGINT, "== migrate a copy", everyone, True)] * 4,        # once the worst moment: bash died here
+        (signal.SIGTERM, "== stop and back up", everyone, True), (signal.SIGTERM, "== stop and back up", script, True),
+        (signal.SIGHUP, "== copy", everyone, True), (signal.SIGINT, "== start", everyone, True),
+        # The terminal is really gone, so what the script says can't be written any more.
+        (signal.SIGHUP, "== migrate a copy", everyone, False),
+    ):
+        old, settings = m.current(), m.in_use()
+        process = subprocess.Popen(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(), start_new_session=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                   preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+        for line in process.stdout:
+            if line.startswith(moment):
+                break
+        if not watching:
+            process.stdout.close()
+        whom(process.pid, sign)
+        rest = process.stdout.read() if watching else ""
+        status, calls = process.wait(60), m.calls(clear=True)
+        assert m.running() and calls[-1] == "start crownle.service", (sign, moment, status, calls, rest)
+        if watching:
+            assert status == 0 and "== done" in rest and m.current() != old, (sign, moment, status, rest)
+        else:
+            assert status == 1 and m.current() == old and m.in_use() == settings, (sign, status)
+    assert await m.everything(database) == before
+    # While it is still building, it just stops. The bot never noticed.
+    old = m.current()
+    process = subprocess.Popen(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(), start_new_session=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    process.stdout.readline()
+    os.killpg(process.pid, signal.SIGTERM)
+    process.communicate()
+    assert process.returncode and m.calls() == [] and m.running() and m.current() == old
+
+
 async def check_the_bot_and_its_backup_read_the_same_settings(_m):
     bot, nightly = (pathlib.Path(f"ops/{n}.service").read_text() for n in ("crownle", "crownle-backup"))
     shared = "EnvironmentFile=/opt/crownle/current/release.env\n"

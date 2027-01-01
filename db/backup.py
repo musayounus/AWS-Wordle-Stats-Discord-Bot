@@ -64,8 +64,12 @@ async def describe(conn, *snapshot):
     """Everything a copy of this database has to match."""
     database = dict(await conn.fetchrow(
         "SELECT datname AS name, datdba::regrole::text AS owner, pg_encoding_to_char(encoding) AS encoding, "
-        "datcollate AS collate, datctype AS ctype, datlocprovider::text AS provider, datacl::text AS permissions "
-        "FROM pg_database WHERE datname = current_database()"))
+        "datcollate AS collate, datctype AS ctype, datlocprovider::text AS provider, datacl::text AS permissions, "
+        # Neither these nor the permissions are in a dump. Compared, so that losing them is noticed.
+        "(SELECT string_agg(format('%s %s', setrole::regrole, option), '; ' ORDER BY 1) "
+        " FROM pg_db_role_setting, unnest(setconfig) option "
+        " WHERE setdatabase = d.oid AND option NOT LIKE 'crownle.%') AS settings "
+        "FROM pg_database d WHERE datname = current_database()"))
     tables = {}
     for (name,) in await conn.fetch(
             f"SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname {USER_SCHEMAS} ORDER BY 1"):
@@ -159,11 +163,11 @@ def upload(client, bucket, dump):
 
 
 async def main(folder=FOLDER):
+    removed = expire(folder, utcnow())      # first, because it is due even if the rest fails
     dump = await back_up(folder, os.environ["RDS_DBNAME"], os.environ.get("DATABASE_IDENTITY"))
     if bucket := os.environ.get("BACKUP_BUCKET"):
         import boto3
         upload(boto3.client("s3", region_name=os.environ.get("AWS_REGION", "eu-central-1")), bucket, dump)
-    removed = expire(folder, utcnow())
     manifest = json.loads(dump.with_suffix(".json").read_text(encoding="utf-8"))
     for thing in manifest["foreign"]:
         print(f"⚠️ Also in this database: {thing}")

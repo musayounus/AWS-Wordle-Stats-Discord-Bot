@@ -8,7 +8,8 @@
 # ever read. So up to the moment the new bot connects to Discord, going back means pointing
 # `current` at the old one again. After that there is no way back without losing results:
 # the script then stops and says so. ops/RUNBOOK.md has the rest.
-set -Eeuo pipefail
+set -euo pipefail
+trap '' PIPE                # whoever was watching may be gone: that is no reason to die half way
 
 REF=${1:?git ref to deploy}
 HOME_GUILD=${2:-}           # only for a database from before there were several servers
@@ -33,8 +34,31 @@ source "${old:-$ROOT}/release.env"
 
 echo "== build, while the bot goes on"
 new=$ROOT/releases/$(date -u +%Y%m%dT%H%M%S)-${sha:0:7}
+# Runs when the script ends early, and makes sure that a bot is running.
+stage=building
+finish() {
+    set +e
+    # It may have connected in the last second, unnoticed so far.
+    if [ $stage = starting ]; then connected && stage=open || stage=switching; fi
+    case $stage in
+    building)
+        rm -rf "$new"
+        echo "!! Could not build $sha. Nothing has changed."
+        exit 1;;
+    switching)
+        echo "!! Going back to the previous version. Neither it nor its database was changed."
+        sudo systemctl stop "$SERVICE"
+        if [ -n "$old" ]; then point_to "$old"; else rm -f "$ROOT/current"; fi
+        sudo systemctl start "$OLD_SERVICE"
+        exit 1;;
+    open)
+        echo "!! The new version is connected but not healthy: see $LOG."
+        echo "!! It may have stored results, so the previous version was NOT started again."
+        exit 3;;
+    esac
+}
+trap finish EXIT
 mkdir "$new"
-trap 'rm -rf "$new"; echo "!! Could not build $sha. Nothing has changed."; exit 1' ERR
 git archive "$sha" | tar -x -C "$new"
 "$PYTHON" -m venv "$new/venv"
 "$new/venv/bin/python" -m pip install -q --disable-pip-version-check --require-hashes -r "$new/requirements.txt"
@@ -47,21 +71,17 @@ as_postgres() {
 }
 
 point_to() {        # in one step: there is always a whole version behind `current`
-    ln -sfn "$1" "$ROOT/next"
-    mv -T "$ROOT/next" "$ROOT/current"
+    ln -sfn "$1" "$ROOT/next" && mv -T "$ROOT/next" "$ROOT/current"
 }
 
-go_back() {
-    trap - ERR
-    echo "!! Going back to the previous version. Neither it nor its database was changed."
-    sudo systemctl stop "$SERVICE" || true
-    if [ -n "$old" ]; then point_to "$old"; else rm -f "$ROOT/current"; fi
-    sudo systemctl start "$OLD_SERVICE"
-    exit 1
-}
-trap go_back ERR
+said() { sudo tail -c +"$((before + 1))" "$LOG"; }
+connected() { said | grep -q "Startup checks passed"; }     # the last thing the bot says before it connects
 
-echo "== stop and back up"
+# From here on it can't be interrupted. bash can't be trusted to clean up after Ctrl+C, and it
+# takes a minute or two at most: it ends with one version running, or with an explanation.
+trap '' HUP INT TERM
+stage=switching
+echo "== stop and back up (from here on, Ctrl+C is ignored)"
 sudo systemctl stop "$OLD_SERVICE"
 as_postgres db.backup "$BACKUPS"
 
@@ -72,20 +92,15 @@ as_postgres db.recovery upgrade "$HOME_GUILD" "$EXPECTED" | tee "$new/upgrade.lo
 echo "== start"
 before=$(sudo cat "$LOG" | wc -c)
 point_to "$new"
+stage=starting
 sudo systemctl start "$SERVICE"
-open=
 for _ in $(seq "${CROWNLE_WAIT:-90}"); do
-    said=$(sudo tail -c +"$((before + 1))" "$LOG")
-    # The bot says this last, just before it connects.
-    if [ -z "$open" ] && grep -q "Startup checks passed" <<<"$said"; then open=1; trap - ERR; fi
-    if grep -q "Heartbeat" <<<"$said"; then
+    if said | grep -q "Heartbeat"; then
+        stage=done
         echo "== done: $sha on $(grep -m1 RDS_DBNAME "$new/release.env"). The previous database, $RDS_DBNAME, is still there."
         exit 0
     fi
-    [ -n "$open" ] || systemctl is-active -q "$SERVICE" || go_back
+    connected || systemctl is-active -q "$SERVICE" || break
     sleep 1
 done
-[ -n "$open" ] || go_back
-echo "!! The new version is connected but not healthy: see $LOG."
-echo "!! It may have stored results, so the previous version was NOT started again."
-exit 3
+exit 1          # `finish` finds out which of the two it is

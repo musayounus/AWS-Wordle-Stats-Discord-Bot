@@ -271,6 +271,10 @@ async def check_a_dump_that_leaves_something_out(p):
         backup.run("pg_dump", "-Fc", option, "-f", dump, p.live)
         claim(dump)
         assert missing in await refusal(recovery.restore(dump, p.identity)), option
+    # What is set on the database itself is not part of a dump, so it must at least not go unnoticed.
+    await p.admin.execute(f"ALTER DATABASE {p.live} SET work_mem = '5MB'")
+    assert "database: settings is" in await refusal(recovery.restore(await p.back_up(), p.identity))
+    await p.admin.execute(f"ALTER DATABASE {p.live} RESET work_mem")
     # A complete dump, but one value differs from what the manifest saw.
     c = await asyncpg.connect(p.dsn(p.live, admin=True))
     await c.execute("UPDATE scores SET attempts = 1 WHERE wordle_number = 1700")
@@ -439,6 +443,10 @@ async def check_being_killed_at_any_step_of_the_swap(p):
                 assert await recovery.swap(name, p.live, p.identity) is None, "again is not another swap"
         # Whatever starts now, by itself or not, finds the mark.
         assert await p.usable() == "quarantined" and await p.everything(p.live) == p.before, target
+        # Putting the old one back can be interrupted as well.
+        for moment in ("put back", "before the commit"):
+            await killed_at(p, moment, "undo", previous)
+            assert await p.usable() == "quarantined" and await p.usable(previous) == "open", moment
         with quiet():
             assert await recovery.undo(previous, p.live, p.identity)
         await p.untouched()
@@ -581,6 +589,43 @@ async def check_an_upgrade_leaves_the_live_database_alone(p):
 
 
 # ── keeping and sending backups ───────────────────────────────────────────────
+
+async def check_an_interrupted_backup_is_not_a_backup(p):
+    real = backup.run
+
+    def fails_at_the_end(*command):
+        out = real(*command)
+        if "-Fc" in command:
+            raise Failed("pg_dump failed: connection to server was lost")
+        return out
+
+    with swapped(backup, run=fails_at_the_end):
+        assert "was lost" in await refusal(p.back_up())
+    assert list(p.folder.iterdir()) == []
+    killed = subprocess.run([sys.executable, "-c", "import os, pathlib, signal, sys; from db import backup; import asyncio; "
+                             "pathlib.Path.rename = lambda *_: os.kill(os.getpid(), signal.SIGKILL); "
+                             "asyncio.run(backup.main(sys.argv[1]))", str(p.folder)],
+                            env={**os.environ, "RDS_DBNAME": p.live, "DATABASE_IDENTITY": p.identity})
+    assert killed.returncode == -signal.SIGKILL
+    left = sorted(f.name for f in p.folder.iterdir())
+    assert len(left) == 2 and left[0].endswith(".dump.partial") and left[1].endswith(".json"), left
+    for name in (left[0], left[0].removesuffix(".partial")):
+        assert await refusal(recovery.restore(p.folder / name, p.identity)), name
+    assert await p.copies() == []
+
+
+async def check_old_files_go_even_while_backups_fail(p):
+    def full(*_):
+        raise OSError("the bucket can't be reached")
+
+    for env, swap in (({"DATABASE_IDENTITY": "1/2"}, {}),
+                      ({"DATABASE_IDENTITY": p.identity, "BACKUP_BUCKET": "synthetic"}, {"upload": full})):
+        old = p.folder / "crownle-20200101T033000Z.dump"
+        old.write_text("x")
+        with swapped(os, environ={**os.environ, "RDS_DBNAME": p.live, **env}), swapped(backup, **swap):
+            with swapped(__import__("boto3"), client=lambda *_, **__: None):
+                assert await refusal(backup.main(p.folder))
+        assert not old.exists(), env
 
 async def check_only_our_own_old_files_are_deleted(p):
     now = datetime.datetime(2027, 1, 20, 3, 30, tzinfo=datetime.timezone.utc)
