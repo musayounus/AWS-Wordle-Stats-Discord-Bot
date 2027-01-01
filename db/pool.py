@@ -5,6 +5,12 @@ from config import RDS_HOST, RDS_DBNAME, RDS_PORT
 from utils.guild_context import current_guild_id
 
 
+# What PostgreSQL's errors are when it is away or busy for a while, and not that something is
+# wrong. discord.py's loops know about network errors, and nothing about these.
+AWAY = (asyncpg.PostgresConnectionError, asyncpg.InterfaceError, asyncpg.InsufficientResourcesError,
+        asyncpg.OperatorInterventionError, asyncpg.TransactionRollbackError)
+
+
 def _current_password():
     """Re-read the secret. asyncpg calls this for every new connection it opens.
 

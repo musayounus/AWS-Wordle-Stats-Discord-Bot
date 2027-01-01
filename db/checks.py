@@ -61,10 +61,9 @@ async def problems(conn):
     """Every reason not to open for business on this connection. Changes nothing."""
     found = []
     expected = [p.name for p in sorted(migrate.MIGRATIONS.glob("*.sql"))]
-    try:
+    applied = []
+    if await conn.fetchval("SELECT to_regclass('public.schema_migrations')"):
         applied = [r[0] for r in await conn.fetch("SELECT name FROM schema_migrations ORDER BY name")]
-    except asyncpg.UndefinedTableError:
-        applied = []
     found += [f"migration {n} is missing" for n in expected if n not in applied]
     found += [f"migration {n} is unknown to this version" for n in applied if n not in expected]
 
@@ -133,6 +132,8 @@ async def canary(conn, tables=GUILD_TABLES):
                 found.append(f"{table}: one server can store rows for another")
             except asyncpg.InsufficientPrivilegeError:
                 pass
+            except asyncpg.PostgresError as e:              # it got past the policy
+                found.append(f"{table}: one server's row for another was not refused, but {e}")
     finally:
         await attempt.rollback()
     return found

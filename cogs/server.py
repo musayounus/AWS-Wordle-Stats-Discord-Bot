@@ -1,4 +1,5 @@
 """Joining, configuring and leaving a server."""
+import asyncio
 import datetime
 import traceback
 from typing import Optional
@@ -9,6 +10,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import config
+from db.pool import AWAY
 from utils.admin_helpers import utcnow
 from utils.guild_context import (
     GuildSettings, forget_settings, get_settings, guild_lock, update_settings, use, using,
@@ -96,16 +98,14 @@ class ServerCog(commands.Cog):
 
     def __init__(self, bot):
         self.bot = bot
-
-    async def cog_load(self):
-        self.close_days.start()
-        self.purge_departed.start()
-        self.update_worldwide.start()
+        # Started by settle_in, and watched by the heartbeat in bot.py.
+        self.jobs = (self.close_days, self.purge_departed, self.update_worldwide)
+        # On the instance: what is added to the loop in the class body is not copied to it.
+        self.update_worldwide.add_exception_type(*AWAY)
 
     async def cog_unload(self):
-        self.close_days.cancel()
-        self.purge_departed.cancel()
-        self.update_worldwide.cancel()
+        for job in (self.settle_in, *self.jobs):
+            job.cancel()
 
     # ── /setup ────────────────────────────────────────────────────────────────
 
@@ -201,7 +201,11 @@ class ServerCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self):
-        """Catch joins and removals that happened while the bot was offline."""
+        if not self.settle_in.is_running():
+            self.settle_in.start()
+
+    async def catch_up(self):
+        """Notice joins and removals that happened while the bot was offline."""
         present = {g.id for g in self.bot.guilds}
         for guild_id in present:
             if (await get_settings(self.bot.pg_pool, guild_id)).left_at is not None:
@@ -216,6 +220,20 @@ class ServerCog(commands.Cog):
 
     # ── background jobs ───────────────────────────────────────────────────────
 
+    @tasks.loop(minutes=1)
+    async def settle_in(self):
+        """First catch up, then start the jobs. Tried every minute until it has worked once."""
+        try:
+            await self.catch_up()
+        except Exception:
+            print(f"❌ Catching up failed, no background jobs yet:\n{traceback.format_exc()}", flush=True)
+            return
+        for job in self.jobs:
+            if not job.is_running():
+                job.start()
+        self.bot.dispatch("settled_in")
+        self.settle_in.stop()
+
     @tasks.loop(minutes=30)
     async def close_days(self):
         """Finish yesterday for servers without the official daily summary."""
@@ -227,15 +245,16 @@ class ServerCog(commands.Cog):
                 # One server's failure must not stop the rest.
                 print(f"❌ Closing the day failed for {guild.id}:\n{traceback.format_exc()}", flush=True)
 
-    @close_days.before_loop
-    async def _wait_until_ready(self):
-        await self.bot.wait_until_ready()
-
     @tasks.loop(hours=24)
     async def update_worldwide(self):
-        """Our copy of how players everywhere did. Never raises: see worldwide.refresh."""
-        async with self.bot.pg_pool.acquire() as conn:
-            await refresh(conn)
+        """Our copy of how players everywhere did."""
+        try:
+            async with self.bot.pg_pool.acquire() as conn:
+                await refresh(conn)
+        except (OSError, asyncio.TimeoutError, *AWAY):
+            raise       # the loop logs it and tries again, waiting longer each time
+        except Exception:
+            print(f"❌ Updating the worldwide results failed:\n{traceback.format_exc()}", flush=True)
 
     @tasks.loop(hours=24)
     async def purge_departed(self):
@@ -245,10 +264,6 @@ class ServerCog(commands.Cog):
                 print(f"🧹 Purged {purged} server(s) that removed the bot over 30 days ago", flush=True)
         except Exception:
             print(f"❌ Purge failed:\n{traceback.format_exc()}", flush=True)
-
-    @purge_departed.before_loop
-    async def _wait_until_ready_too(self):
-        await self.bot.wait_until_ready()
 
 
 async def add_waiting_summaries(pool, channel):

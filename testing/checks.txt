@@ -106,6 +106,8 @@ test_i18n.py
 test_lifecycle.py
     check_the_bot_starts_with_every_command
     check_the_heartbeat_follows_the_database
+    check_jobs_wait_until_the_bot_has_caught_up
+    check_database_errors_do_not_end_the_worldwide_updates
     check_joining_for_the_first_time
     check_leaving_and_coming_back
     check_changes_while_offline_are_noticed

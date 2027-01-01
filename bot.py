@@ -1,6 +1,7 @@
 import os
 import sys
 import io
+import datetime
 import pkgutil
 import functools
 import traceback
@@ -40,6 +41,7 @@ load_dotenv()
 # Central config
 import config
 
+from db import checks
 from utils.guild_context import enter_guild
 from utils.i18n import CommandTranslator, t
 
@@ -92,6 +94,8 @@ bot = commands.Bot(
     allowed_installs=app_commands.AppInstallationType(guild=True, user=False),
     allowed_mentions=discord.AllowedMentions(everyone=False, roles=False),
 )
+
+bot.connected = False   # to Discord's gateway
 
 # Testing-mode hardening: admin-only slash invocations, every response
 # ephemeral by default. Gets stripped entirely once TESTING_MODE is off.
@@ -161,27 +165,56 @@ async def setup_hook():
     except Exception as e:
         print(f"⚠️ Error syncing slash commands: {e}")
 
+def standing_still():
+    """Whatever has to run and doesn't: the connection to Discord, and the background jobs."""
+    found = [] if bot.connected else ["no connection to Discord"]
+    for job in bot.get_cog("ServerCog").jobs:
+        due = job.next_iteration
+        if not job.is_running():
+            found.append(f"{job.coro.__name__} has stopped")
+        elif due and discord.utils.utcnow() - due > datetime.timedelta(hours=1):
+            found.append(f"{job.coro.__name__} is stuck")
+    return found
+
+
 @tasks.loop(minutes=5)
 async def heartbeat():
-    """Liveness signal — only emitted when the database actually answers.
+    """Liveness signal — only emitted when results can be received and stored.
 
     CloudWatch turns any log line containing "Heartbeat" into the BotHeartbeat
     metric, and the wordle-bot-no-logs alarm fires when that metric stops. So the
-    word must never be printed on a run where the database is unreachable: a bot
-    that keeps logging while every query fails is precisely what hid the September
-    2026 outage for nine days. The failure line below deliberately avoids the word.
+    word must never be printed on a run where something is wrong: a bot that keeps
+    logging while every query fails is precisely what hid the September 2026 outage
+    for nine days. The failure lines below deliberately avoid the word.
     """
     try:
         async with bot.pg_pool.acquire() as conn:
-            await conn.fetchval("SELECT 1")
+            # Stores a result like a real one, and takes it back.
+            found = standing_still() + await checks.canary(conn, ("scores", "summary_log"))
     except Exception as e:
         print(f"❌ Database check failed, liveness signal withheld: {e!r}", flush=True)
+        return
+    if found:
+        print(f"❌ Liveness signal withheld: {'; '.join(found)}", flush=True)
         return
     print("💓 Heartbeat: bot is alive", flush=True)
 
 @bot.event
 async def on_ready():
+    bot.connected = True
     print(f"✅ Logged in as {bot.user} (ID: {bot.user.id})")
+
+@bot.event
+async def on_resumed():
+    bot.connected = True
+
+@bot.event
+async def on_disconnect():
+    bot.connected = False
+
+@bot.event
+async def on_settled_in():
+    """Sent by cogs/server.py once it has caught up. Never in quarantine, so the alarm goes off."""
     if not heartbeat.is_running():
         heartbeat.start()
 

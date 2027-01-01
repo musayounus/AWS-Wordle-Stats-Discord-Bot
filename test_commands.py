@@ -22,8 +22,6 @@ async def load():
     bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
     for m in pkgutil.iter_modules(["cogs"]):
         cog = __import__(f"cogs.{m.name}", fromlist=["setup"])
-        if m.name == "server":      # its background jobs need a live connection
-            cog.ServerCog.cog_load = cog.ServerCog.cog_unload = lambda self: asyncio.sleep(0)
         await cog.setup(bot)
     return bot, bot.tree.get_commands()
 

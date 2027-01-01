@@ -12,7 +12,6 @@ import contextlib
 import datetime
 import importlib.metadata
 import io
-import logging
 import os
 import re
 import subprocess
@@ -25,7 +24,6 @@ from urllib.parse import urlsplit
 
 import asyncpg
 import discord
-from discord.ext import tasks
 
 import bot as app
 from cogs import server as server_module
@@ -315,7 +313,7 @@ async def _(w):
     await gc.update_settings(w.pool, s.gid, last_channel_id=ch.id)
     ch.past, g.text_channels = [summary(g, ch, [f"👑 3/6: <@{SAM}>"])], [ch]
     w.bot.guilds = [g]
-    await ServerCog(w.bot).on_ready()
+    await ServerCog(w.bot).catch_up()
     return await s.score(sam, Y)
 
 
@@ -738,58 +736,6 @@ async def _(_w):
     done = subprocess.run([sys.executable, "bot.py"], env=env, capture_output=True, text=True, timeout=30)
     assert "Error starting bot" in done.stdout, done
     return done.returncode or 0
-
-
-@defect("CC-09", "A database error ends the worldwide updates until the next restart",
-        should={"OSError": "goes on", "TimeoutError": "goes on",
-                "ConnectionDoesNotExistError": "goes on", "InterfaceError": "goes on"},
-        today={"OSError": "goes on", "TimeoutError": "goes on",
-               "ConnectionDoesNotExistError": "stops", "InterfaceError": "stops"})
-async def _(w):
-    """The real scheduled loop, with its waiting times shortened. One update fails, the next can work.
-
-    discord.py retries network errors by itself. PostgreSQL's own errors are not among them.
-    """
-    class AtOnce:
-        def delay(self):
-            return 0
-
-    async def after(error):
-        tries, updated = [], asyncio.Event()
-
-        class FailsOnce:
-            def acquire(self):
-                tries.append(1)
-                if len(tries) == 1:
-                    raise error
-                return w.pool.acquire()
-
-        async def refresh(_conn):
-            updated.set()
-
-        loop = ServerCog(types.SimpleNamespace(pg_pool=FailsOnce())).update_worldwide
-        loop.change_interval(seconds=0)
-        with swapped(server_module, refresh=refresh), swapped(tasks, ExponentialBackoff=AtOnce):
-            running, done = loop.start(), asyncio.create_task(updated.wait())
-            await asyncio.wait({running, done}, timeout=5, return_when=asyncio.FIRST_COMPLETED)
-            assert updated.is_set() or running.done(), "neither updated nor stopped"
-            loop.cancel()
-            done.cancel()
-            await asyncio.gather(running, done, return_exceptions=True)
-        return "goes on" if updated.is_set() else "stops"
-
-    logging.disable(logging.CRITICAL)
-    try:
-        found = {type(e).__name__: await after(e) for e in (
-            OSError("refused"), asyncio.TimeoutError(),
-            asyncpg.ConnectionDoesNotExistError("connection lost"), asyncpg.InterfaceError("pool is closing"))}
-    finally:
-        logging.disable(logging.NOTSET)
-    s, g, ch = place(w)
-    await w.events.on_message(summary(g, ch, [f"👑 3/6: <@{SAM}>"]))
-    assert await s.score(sam, Y) == 3
-    print("    scores are still recorded afterwards")
-    return found
 
 
 async def main():

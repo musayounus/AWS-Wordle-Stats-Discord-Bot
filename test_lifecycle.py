@@ -9,9 +9,12 @@ import asyncio
 import contextlib
 import datetime
 import io
+import logging
 import types
 
+import asyncpg
 import discord
+from discord.ext import tasks
 
 import bot as app
 import config
@@ -68,13 +71,10 @@ async def check_the_bot_starts_with_every_command(w):
 
     async def sync(guild=None):
         synced.append(guild)
+        return app.bot.tree.get_commands()
 
-    async def quiet(_self):
-        pass
-
-    real = app.create_db_pool, app.bot.tree.sync, ServerCog.cog_load, ServerCog.cog_unload
+    real = app.create_db_pool, app.bot.tree.sync
     app.create_db_pool, app.bot.tree.sync = pool, sync
-    ServerCog.cog_load = ServerCog.cog_unload = quiet      # its jobs are tested below
     try:
         with printed() as out:
             await app.setup_hook()
@@ -82,10 +82,11 @@ async def check_the_bot_starts_with_every_command(w):
         assert len(names) == 37 and {"leaderboard", "setup", "delete_my_data"} <= names, names
         assert synced == [None] and app.bot.pg_pool is w.pool
         assert "Failed loading" not in out.getvalue() and "Slash commands synced" in out.getvalue()
+        assert not any(j.is_running() for j in app.bot.get_cog("ServerCog").jobs), "nothing runs before Discord is there"
     finally:
         for name in list(app.bot.extensions):
             await app.bot.unload_extension(name)
-        app.create_db_pool, app.bot.tree.sync, ServerCog.cog_load, ServerCog.cog_unload = real
+        app.create_db_pool, app.bot.tree.sync = real
 
 
 async def check_the_heartbeat_follows_the_database(w):
@@ -94,13 +95,157 @@ async def check_the_heartbeat_follows_the_database(w):
         def acquire(self):
             raise OSError("connection refused")
 
-    for pool, alive in ((w.pool, True), (Down(), False), (w.pool, True)):
-        app.bot.pg_pool = pool
-        with printed() as out:
-            await app.heartbeat.coro()
-        assert ("Heartbeat" in out.getvalue()) == alive, out.getvalue()
-        assert alive or "Database check failed" in out.getvalue()
-    app.bot.pg_pool = w.pool
+    class ReadOnly:
+        @contextlib.asynccontextmanager
+        async def acquire(self):
+            async with w.pool.acquire() as conn:
+                await conn.execute("SET default_transaction_read_only = on")
+                yield conn
+
+    with healthy(w) as jobs:
+        for pool, why in ((w.pool, None), (Down(), "Database check failed"), (ReadOnly(), "read-only transaction"),
+                          (w.pool, None)):
+            app.bot.pg_pool = pool
+            assert_signal(await beat(), why)
+        # Discord gone, and back: resumed, or with a new session.
+        for back in (app.on_resumed, app.on_ready):
+            await app.on_disconnect()
+            assert_signal(await beat(), "no connection to Discord")
+            with printed():
+                await back()
+            assert_signal(await beat(), None)
+        # A job that ended, and one that never gets any further.
+        for change, why in (({"running": False}, "close_days has stopped"),
+                            ({"next_iteration": REAL_NOW() - 2 * HOUR}, "close_days is stuck"),
+                            ({"next_iteration": REAL_NOW() - HOUR / 2}, None), ({"next_iteration": None}, None)):
+            before = dict(vars(jobs[0]))
+            vars(jobs[0]).update(change)
+            assert_signal(await beat(), why)
+            vars(jobs[0]).update(before)
+
+
+REAL_NOW, HOUR = discord.utils.utcnow, datetime.timedelta(hours=1)
+
+
+class Job:
+    def __init__(self, name):
+        self.coro, self.running = types.SimpleNamespace(__name__=name), True
+        self.next_iteration = REAL_NOW() + HOUR
+
+    def is_running(self):
+        return self.running
+
+
+@contextlib.contextmanager
+def healthy(w):
+    """The bot as it is while everything works, except that its jobs are stand-ins."""
+    jobs = [Job(n) for n in ("close_days", "purge_departed", "update_worldwide")]
+    real = app.bot.get_cog
+    app.bot.get_cog = {"ServerCog": types.SimpleNamespace(jobs=jobs)}.get
+    app.bot.pg_pool, app.bot.connected = w.pool, True
+    app.bot._connection.user = types.SimpleNamespace(id=1)
+    try:
+        yield jobs
+    finally:
+        app.bot.get_cog, app.bot.pg_pool, app.bot.connected = real, w.pool, False
+
+
+async def beat():
+    with printed() as out:
+        await app.heartbeat.coro()
+    return out.getvalue()
+
+
+def assert_signal(said, why):
+    assert ("Heartbeat" in said) == (why is None) and (why or "") in said, (why, said)
+
+
+async def check_jobs_wait_until_the_bot_has_caught_up(w):
+    """And catching up is tried again until it works, with no sign of life until then."""
+    told, tries = [], []
+    bot = types.SimpleNamespace(pg_pool=w.pool, guilds=[], dispatch=told.append)
+    cog = ServerCog(bot)
+
+    async def catch_up():
+        tries.append([j.is_running() for j in cog.jobs])
+        if len(tries) < 3:
+            raise asyncpg.CannotConnectNowError("the database system is starting up")
+
+    cog.catch_up = catch_up
+    cog.settle_in.change_interval(seconds=0)
+    with printed() as out:
+        await cog.on_ready()
+        task = cog.settle_in.get_task()
+        await cog.on_ready()
+        assert cog.settle_in.get_task() is task, "one at a time"
+        assert not any(j.is_running() for j in cog.jobs)
+        await asyncio.wait_for(task, 5)
+    assert tries == [[False] * 3] * 3 and told == ["settled_in"], (tries, told)
+    assert out.getvalue().count("Catching up failed") == 2
+    assert all(j.is_running() for j in cog.jobs)
+    # A new session later catches up again and leaves the running jobs alone.
+    running = [j.get_task() for j in cog.jobs]
+    await cog.on_ready()
+    await asyncio.wait_for(cog.settle_in.get_task(), 5)
+    assert len(tries) == 4 and [j.get_task() for j in cog.jobs] == running
+    await cog.cog_unload()
+    await asyncio.gather(*running, return_exceptions=True)
+    assert not any(j.is_running() for j in cog.jobs)
+
+
+async def check_database_errors_do_not_end_the_worldwide_updates(w):
+    """The real scheduled loop, with its waiting times shortened. Each error hits three times."""
+    class AtOnce:
+        def delay(self):
+            waits.append(1)
+            return 0
+
+    async def after(error):
+        tries, updated = [], asyncio.Event()
+
+        class FailsAtFirst:
+            def acquire(self):
+                tries.append(1)
+                if len(tries) <= 3:
+                    raise error
+                return w.pool.acquire()
+
+        async def refresh(_conn):
+            updated.set()
+
+        loop = ServerCog(types.SimpleNamespace(pg_pool=FailsAtFirst())).update_worldwide
+        loop.change_interval(seconds=0)
+        real = server_module.refresh, tasks.ExponentialBackoff
+        server_module.refresh, tasks.ExponentialBackoff = refresh, AtOnce
+        try:
+            with printed() as out:
+                running, done = loop.start(), asyncio.create_task(updated.wait())
+                await asyncio.wait({running, done}, timeout=5, return_when=asyncio.FIRST_COMPLETED)
+                assert updated.is_set() and not running.done(), f"{error!r} ended it"
+                loop.cancel()
+                done.cancel()
+                await asyncio.gather(running, done, return_exceptions=True)
+        finally:
+            server_module.refresh, tasks.ExponentialBackoff = real
+        return out.getvalue()
+
+    logging.disable(logging.CRITICAL)
+    try:
+        for error, retried in (
+            (OSError("refused"), True), (asyncio.TimeoutError(), True),
+            (asyncpg.ConnectionDoesNotExistError("connection lost"), True), (asyncpg.InterfaceError("pool is closing"), True),
+            (asyncpg.TooManyConnectionsError("too many clients"), True), (asyncpg.CannotConnectNowError("starting up"), True),
+            (asyncpg.AdminShutdownError("terminating connection"), True), (asyncpg.DiskFullError("no space"), True),
+            (asyncpg.DeadlockDetectedError("deadlock"), True),
+            # A mistake in the code is shown each time, and waits for the next regular run.
+            (asyncpg.UndefinedColumnError("no such column"), False), (KeyError("mistake"), False),
+        ):
+            waits = []
+            said = await after(error)
+            assert (len(waits), said.count("Updating the worldwide results failed")) == ((3, 0) if retried else (0, 3)), error
+            assert retried or type(error).__name__ in said
+    finally:
+        logging.disable(logging.NOTSET)
 
 
 # ── joining and leaving ───────────────────────────────────────────────────────
@@ -133,7 +278,7 @@ async def check_changes_while_offline_are_noticed(w):
     async with w.pool.acquire() as c:
         known = {r[0] for r in await c.fetch("SELECT guild_id FROM guild_settings WHERE left_at IS NULL")}
     w.bot.guilds = [Guild(g) for g in known - {5005} | {5004, 5006}]
-    await ServerCog(w.bot).on_ready()
+    await ServerCog(w.bot).catch_up()
     for gid, left in ((5004, None), (5005, doubles.NOW), (5006, None)):
         assert (await gc.get_settings(w.pool, gid)).left_at == left, gid
 
