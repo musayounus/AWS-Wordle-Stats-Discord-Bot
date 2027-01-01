@@ -211,6 +211,7 @@ test_upgrade.py
     check_after_discord_nothing_goes_back
     check_being_killed_leaves_one_whole_version
     check_an_interrupted_upgrade_still_ends_with_one_version
+    check_only_one_upgrade_at_a_time
     check_the_bot_and_its_backup_read_the_same_settings
 utils/user_resolver.py
     '@ECLIPSE'

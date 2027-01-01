@@ -21,6 +21,8 @@ PYTHON=${PYTHON:-/usr/bin/python3.12}
 SERVICE=crownle.service
 OLD_SERVICE=${OLD_SERVICE:-$SERVICE}        # differs the first time only
 
+exec 9> "$ROOT/upgrade.lock"
+flock -n 9 || { echo "another upgrade is running"; exit 1; }
 cd "$ROOT/repo"
 git fetch -q origin
 sha=$(git rev-parse --verify --quiet "$REF^{commit}") || { echo "there is no $REF"; exit 1; }

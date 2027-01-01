@@ -316,6 +316,22 @@ async def check_an_interrupted_upgrade_still_ends_with_one_version(m):
     assert process.returncode and m.calls() == [] and m.running() and m.current() == old
 
 
+async def check_only_one_upgrade_at_a_time(m):
+    await settled(m)
+    first = subprocess.Popen(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(),
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    for line in first.stdout:
+        if line.startswith("== stop"):
+            break
+    releases = len(list((m.app / "releases").iterdir()))
+    status, out = m.upgrade("origin/main")
+    assert status == 1 and "another upgrade is running" in out, out
+    assert len(list((m.app / "releases").iterdir())) == releases
+    first.communicate()
+    assert first.returncode == 0 and m.calls() == ["stop crownle.service", "start crownle.service"]
+    assert m.upgrade("origin/main")[0] == 0, "and then it is free again"
+
+
 async def check_the_bot_and_its_backup_read_the_same_settings(_m):
     bot, nightly = (pathlib.Path(f"ops/{n}.service").read_text() for n in ("crownle", "crownle-backup"))
     shared = "EnvironmentFile=/opt/crownle/current/release.env\n"
