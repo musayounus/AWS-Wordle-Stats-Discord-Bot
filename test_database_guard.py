@@ -3,13 +3,17 @@
 Run: testing/run.sh -- python test_database_guard.py
 """
 import asyncio
+import contextlib
 import os
 import pathlib
+import secrets
 
 import asyncpg
 
 from testing import database
-from testing.database import MAX_AGE, Databases, NotDisposable, objections, outside_is_reachable
+from testing.database import (
+    MAX_AGE, Databases, NotDisposable, objections, outside_is_reachable, temporary,
+)
 
 GOOD = {"version": 170004, "age": 12.0, "token": "t0ken", "databases": None, "roles": None}
 
@@ -44,8 +48,9 @@ async def check_this_environment_really_is_closed():
     assert not pathlib.Path(".env").exists()
 
 
-async def check_a_refused_server_is_left_alone():
-    """Every statement sent to a server that fails the checks only reads."""
+@contextlib.asynccontextmanager
+async def watching():
+    """Every statement sent over connections opened in the meantime."""
     sent, real = [], asyncpg.connect
 
     async def watched(*args, **kwargs):
@@ -53,40 +58,112 @@ async def check_a_refused_server_is_left_alone():
         conn.add_query_logger(lambda record: sent.append(record.query))
         return conn
 
+    asyncpg.connect = watched
+    try:
+        yield sent
+    finally:
+        asyncpg.connect = real
+
+
+@contextlib.contextmanager
+def set_to(owner, name, value):
+    real = getattr(owner, name)
+    setattr(owner, name, value)
+    try:
+        yield
+    finally:
+        setattr(owner, name, real)
+
+
+async def names(conn):
+    return {r[0] for r in await conn.fetch(
+        "SELECT datname FROM pg_database UNION SELECT rolname FROM pg_roles")}
+
+
+def unique():
+    return f"bystander_{secrets.token_hex(4)}"
+
+
+async def check_a_refused_server_is_left_alone():
+    """Every statement sent to a server that fails the checks only reads."""
     token = os.environ["CROWNLE_TEST_RUN"]
     os.environ["CROWNLE_TEST_RUN"] = "not this server's"
-    database.asyncpg.connect = watched
     try:
-        async with Databases():
-            raise AssertionError("trusted a server that was not started for this run")
+        async with watching() as sent:
+            async with Databases():
+                raise AssertionError("trusted a server that was not started for this run")
     except NotDisposable as e:
         assert "not started for this run" in str(e)
     finally:
-        database.asyncpg.connect, os.environ["CROWNLE_TEST_RUN"] = real, token
+        os.environ["CROWNLE_TEST_RUN"] = token
     assert sent and all(q.lstrip().startswith("SELECT") for q in sent), sent
 
 
 async def check_cleanup_removes_only_what_was_made():
-    async def names(conn):
-        return {r[0] for r in await conn.fetch(
-            "SELECT datname FROM pg_database UNION SELECT rolname FROM pg_roles")}
+    async with Databases() as dbs:
+        before = await names(dbs.admin)
+        async with temporary(dbs.admin, "DATABASE", unique()) as bystander:
+            # A second set on the same server, as the guard alone would refuse.
+            with set_to(database, "require_disposable", lambda _conn: asyncio.sleep(0)):
+                async with Databases() as more:
+                    first, second = await more.create(), await more.create()
+                    assert first != second
+                    own = await asyncpg.connect(first)
+                    assert not await own.fetchval(
+                        "SELECT rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole "
+                        "FROM pg_roles WHERE rolname = current_user"), "tests must use an ordinary role"
+                    await own.close()
+            assert await names(dbs.admin) == before | {bystander}
+        assert await names(dbs.admin) == before
 
-    conn = await asyncpg.connect(os.environ["TEST_ADMIN_DSN"])
-    try:
-        before = await names(conn)
-        async with Databases() as dbs:
-            first, second = await dbs.create(), await dbs.create()
-            assert first != second
-            await conn.execute("CREATE DATABASE bystander")
-            own = await asyncpg.connect(first)
-            assert not await own.fetchval(
-                "SELECT rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole "
-                "FROM pg_roles WHERE rolname = current_user"), "tests must use an ordinary role"
-            await own.close()
-        assert await names(conn) == before | {"bystander"}
-    finally:
-        await conn.execute("DROP DATABASE IF EXISTS bystander")
-        await conn.close()
+
+async def check_a_refusal_never_deletes_what_was_there():
+    """These very checks, run against a server that holds somebody's database."""
+    async with Databases() as dbs:
+        async with temporary(dbs.admin, "DATABASE", unique()) as somebodys:
+            there = await names(dbs.admin)
+            for check in (check_cleanup_removes_only_what_was_made, check_a_failed_creation_deletes_nothing):
+                async with watching() as sent:
+                    try:
+                        await check()
+                        raise AssertionError("trusted a server with somebody's database")
+                    except NotDisposable as e:
+                        assert somebodys in str(e)
+                assert sent and all(q.lstrip().startswith("SELECT") for q in sent), sent
+                assert await names(dbs.admin) == there
+
+
+async def check_a_failed_creation_deletes_nothing():
+    """The name is taken, so CREATE fails, and the owner keeps what is theirs."""
+    async with Databases() as dbs:
+        for kind in ("DATABASE", "ROLE"):
+            async with temporary(dbs.admin, kind, unique()) as taken:
+                try:
+                    async with temporary(dbs.admin, kind, taken):
+                        raise AssertionError("created it twice")
+                except (asyncpg.DuplicateDatabaseError, asyncpg.DuplicateObjectError):
+                    pass
+                assert taken in await names(dbs.admin), kind
+
+        # The same for Databases itself, with its random names forced to collide.
+        with set_to(database, "require_disposable", lambda _conn: asyncio.sleep(0)), \
+                set_to(database.secrets, "token_hex", lambda _n: "taken"):
+            async with temporary(dbs.admin, "ROLE", "crownle_selftest_taken") as role:
+                try:
+                    async with Databases():
+                        raise AssertionError("took over somebody's role")
+                except asyncpg.DuplicateObjectError:
+                    pass
+                assert role in await names(dbs.admin)
+            async with temporary(dbs.admin, "DATABASE", "crownle_selftest_taken_0") as name:
+                try:
+                    async with Databases() as more:
+                        await more.create()
+                        raise AssertionError("took over somebody's database")
+                except asyncpg.DuplicateDatabaseError:
+                    pass
+                left = await names(dbs.admin)
+                assert name in left and "crownle_selftest_taken" not in left
 
 
 if __name__ == "__main__":

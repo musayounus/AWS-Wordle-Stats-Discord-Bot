@@ -34,6 +34,7 @@ from test_guild_isolation import (
     ALEX, KIM, NOW, SAM, TODAY, UTC, Channel, Guild, Message, World, kind, summary, user,
 )
 from testing import doubles
+from testing.database import temporary
 from utils import awards, parsing, worldwide
 from utils import guild_context as gc
 from utils.admin_helpers import wordle_date_for_number
@@ -190,48 +191,45 @@ async def _(w):
             ["bash", "-c", "set -euo pipefail\nsudo() { shift 2; \"$@\"; }\n" + text],
             env=env, capture_output=True, timeout=30, **kwargs)
 
-    async with asyncpg.create_pool(admin, min_size=1, max_size=1) as conn:
-        await conn.execute("CREATE ROLE wordleadmin")
-        try:
-            async def contents(name):
-                c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
-                try:
-                    tables = [r[0] for r in await c.fetch(
-                        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
-                    return {t: await c.fetchval(f'SELECT COUNT(*) FROM "{t}"') for t in tables}
-                finally:
-                    await c.close()
+    async with asyncpg.create_pool(admin, min_size=1, max_size=1) as conn, \
+            temporary(conn, "ROLE", "wordleadmin"):      # the name that script expects
+        async def contents(name):
+            c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
+            try:
+                tables = [r[0] for r in await c.fetch(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
+                return {t: await c.fetchval(f'SELECT COUNT(*) FROM "{t}"') for t in tables}
+            finally:
+                await c.close()
 
-            await w.dbs.create()
-            name = w.dbs.made[-1]
-            c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
-            for t in "abcdefgh":
-                await c.execute(f"CREATE TABLE {t} AS SELECT n, md5(n::text) AS text "
-                                "FROM generate_series(1, 2000) n")
-            await c.close()
-            before = await contents(name)
-            with tempfile.TemporaryDirectory() as folder:
-                whole = f"{folder}/whole"
-                made = shell(f"pg_dump -Fc --no-acl {name} > {whole}")
-                assert made.returncode == 0, made.stderr
-                # The function works with a good backup, so a difference below is the damage.
-                done = shell(f"DB={name}\n{body}\nrestore {whole}")
-                assert done.returncode == 0 and await contents(name) == before, done.stderr
-                data = open(whole, "rb").read()
-                for cut in cuts:
-                    with open(f"{folder}/cut", "wb") as f:
-                        f.write(data[:int(len(data) * cut)])
-                    failed = shell(f"DB={name}\n{body}\nrestore {folder}/cut")
-                    assert failed.returncode != 0, "a damaged backup must be reported"
-                    if await contents(name) != before:
-                        changed += 1
-                        assert shell(f"DB={name}\n{body}\nrestore {whole}").returncode == 0
-            print(f"    {changed} of {len(cuts)} damaged backups changed the database")
-        finally:
-            c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
-            await c.execute("DROP OWNED BY wordleadmin")
-            await c.close()
-            await conn.execute("DROP ROLE wordleadmin")
+        await w.dbs.create()
+        name = w.dbs.made[-1]
+        c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
+        for t in "abcdefgh":
+            await c.execute(f"CREATE TABLE {t} AS SELECT n, md5(n::text) AS text "
+                            "FROM generate_series(1, 2000) n")
+        await c.close()
+        before = await contents(name)
+        with tempfile.TemporaryDirectory() as folder:
+            whole = f"{folder}/whole"
+            made = shell(f"pg_dump -Fc --no-acl {name} > {whole}")
+            assert made.returncode == 0, made.stderr
+            # The function works with a good backup, so a difference below is the damage.
+            done = shell(f"DB={name}\n{body}\nrestore {whole}")
+            assert done.returncode == 0 and await contents(name) == before, done.stderr
+            data = open(whole, "rb").read()
+            for cut in cuts:
+                with open(f"{folder}/cut", "wb") as f:
+                    f.write(data[:int(len(data) * cut)])
+                failed = shell(f"DB={name}\n{body}\nrestore {folder}/cut")
+                assert failed.returncode != 0, "a damaged backup must be reported"
+                if await contents(name) != before:
+                    changed += 1
+                    assert shell(f"DB={name}\n{body}\nrestore {whole}").returncode == 0
+        print(f"    {changed} of {len(cuts)} damaged backups changed the database")
+        c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
+        await c.execute("DROP OWNED BY wordleadmin")        # in the database made above
+        await c.close()
     return "changed after some cuts" if changed else "unchanged after every cut"
 
 

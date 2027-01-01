@@ -5,6 +5,7 @@ an address, a setting or a name can't prove that on its own: localhost can be a 
 real server. So testing/run.sh starts a new one on a network with no way in or out, and
 `require_disposable` refuses to go on unless everything seen from the inside agrees.
 """
+import contextlib
 import os
 import pathlib
 import secrets
@@ -79,6 +80,19 @@ async def require_disposable(conn):
                             + ". Use testing/run.sh.")
 
 
+@contextlib.asynccontextmanager
+async def temporary(conn, kind, name):
+    """A DATABASE or ROLE that is removed again only if this created it.
+
+    If it exists already, CREATE fails and nothing is ever dropped.
+    """
+    await conn.execute(f"CREATE {kind} {name}")
+    try:
+        yield name
+    finally:
+        await conn.execute(f"DROP {kind} {name}")
+
+
 class Databases:
     """Creates databases owned by one ordinary role, and removes exactly those.
 
@@ -113,7 +127,10 @@ class Databases:
         return urlunsplit((u.scheme, f"{login}@{u.hostname}:{u.port or 5432}", f"/{name}", "", ""))
 
     async def __aexit__(self, *exc):
-        for name in self.made:
-            await self.admin.execute(f"DROP DATABASE {name} WITH (FORCE)")
-        await self.admin.execute(f"DROP ROLE {self.role}")
-        await self.admin.close()
+        # Only names recorded after their CREATE succeeded.
+        try:
+            for name in self.made:
+                await self.admin.execute(f"DROP DATABASE {name} WITH (FORCE)")
+            await self.admin.execute(f"DROP ROLE {self.role}")
+        finally:
+            await self.admin.close()
