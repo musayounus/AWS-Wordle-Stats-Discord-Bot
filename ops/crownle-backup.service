@@ -1,0 +1,18 @@
+# /etc/systemd/system/crownle-backup.service
+[Unit]
+Description=Back up the Crownle database
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+# A superuser over the local socket: row security would hide rows from the bot's own role.
+User=postgres
+WorkingDirectory=/opt/crownle/current
+# The database the bot uses, from the same file.
+EnvironmentFile=/opt/crownle/current/release.env
+# BACKUP_BUCKET and AWS_REGION.
+EnvironmentFile=/etc/crownle/backup.env
+ExecStart=/opt/crownle/current/venv/bin/python -m db.backup
+NoNewPrivileges=yes
+PrivateTmp=yes

@@ -1,87 +1,91 @@
 #!/bin/bash
-# Upgrade a running single-server install to the multi-server schema.
+# Put another version of the bot live, on a migrated copy of its database.
 #
-#   ops/upgrade.sh <home_guild_id> <backup_bucket> <git_ref>
+#   ops/upgrade.sh GIT_REF [HOME_GUILD_ID] [EXPECTED_CHANGES]
 #
-# Stops the bot, takes a backup it can roll back to, migrates, and starts again. Any
-# failure restores the previous code and database.
-set -euo pipefail
+# Every version has its own folder, packages and database settings under releases/, and
+# `current` points to the one in use. The version that is running, and its database, are only
+# ever read. So up to the moment the new bot connects to Discord, going back means pointing
+# `current` at the old one again. After that there is no way back without losing results:
+# the script then stops and says so. ops/RUNBOOK.md has the rest.
+set -Eeuo pipefail
 
-HOME_GUILD=${1:?home guild id}
-BUCKET=${2:?backup bucket}
-REF=${3:?git ref to deploy}
-REPO=/home/ec2-user/wordle
-DB=postgres
-SAFE=/home/ec2-user/pre-upgrade-$(date -u +%Y%m%dT%H%M%S).dump
-PY=/usr/bin/python3.12
+REF=${1:?git ref to deploy}
+HOME_GUILD=${2:-}           # only for a database from before there were several servers
+EXPECTED=${3:-}             # changes to existing rows, exactly as the script reported them
+ROOT=${CROWNLE_ROOT:-/opt/crownle}
+BACKUPS=${CROWNLE_BACKUPS:-/var/backups/crownle}
+LOG=${CROWNLE_LOG:-/var/log/wordle-bot/bot.log}
+PYTHON=${PYTHON:-/usr/bin/python3.12}
+SERVICE=crownle.service
+OLD_SERVICE=${OLD_SERVICE:-$SERVICE}        # differs the first time only
 
-cd "$REPO"
+cd "$ROOT/repo"
 git fetch -q origin
-OLD=$(git rev-parse HEAD)
+sha=$(git rev-parse --verify --quiet "$REF^{commit}") || { echo "there is no $REF"; exit 1; }
 sudo -n true
-[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes in $REPO"; exit 1; }
-free_mb=$(df --output=avail -m / | tail -1)
-[ "$free_mb" -gt 500 ] || { echo "only ${free_mb} MB free"; exit 1; }
+free_mb=$(df --output=avail -m "$ROOT" | tail -1)
+[ "$free_mb" -gt 1000 ] || { echo "only ${free_mb} MB free"; exit 1; }
+old=$(readlink "$ROOT/current" || true)
+# RDS_DBNAME and DATABASE_IDENTITY of the database in use.
+source "${old:-$ROOT}/release.env"
+: "${RDS_DBNAME:?}" "${DATABASE_IDENTITY:?}"
 
-# One transaction: either the whole backup is back, or nothing was touched.
-restore() {
-    {
-        echo 'DROP SCHEMA public CASCADE;'
-        echo 'CREATE SCHEMA public AUTHORIZATION pg_database_owner;'
-        echo 'GRANT ALL ON SCHEMA public TO wordleadmin;'
-        echo 'SET ROLE wordleadmin;'
-        sudo -u postgres pg_restore --no-owner --no-acl -n public -f - < "$1" |
-            grep -vE '^(CREATE SCHEMA public;|COMMENT ON SCHEMA public|SET transaction_timeout)'
-    } | (cd / && sudo -u postgres psql -q -v ON_ERROR_STOP=1 --single-transaction -d "$DB" >/dev/null)
+echo "== build, while the bot goes on"
+new=$ROOT/releases/$(date -u +%Y%m%dT%H%M%S)-${sha:0:7}
+mkdir "$new"
+trap 'rm -rf "$new"; echo "!! Could not build $sha. Nothing has changed."; exit 1' ERR
+git archive "$sha" | tar -x -C "$new"
+"$PYTHON" -m venv "$new/venv"
+"$new/venv/bin/python" -m pip install -q --disable-pip-version-check --require-hashes -r "$new/requirements.txt"
+"$new/venv/bin/python" -m pip check -q
+"$new/venv/bin/python" -m compileall -q "$new"/{bot,config}.py "$new"/{aws,cogs,db,utils}
+
+as_postgres() {
+    (cd "$new" && sudo -n -u postgres env RDS_DBNAME="$RDS_DBNAME" DATABASE_IDENTITY="$DATABASE_IDENTITY" \
+        CROWNLE_REVISION="$sha" "$new/venv/bin/python" -m "$@")
 }
 
-rollback() {
+point_to() {        # in one step: there is always a whole version behind `current`
+    ln -sfn "$1" "$ROOT/next"
+    mv -T "$ROOT/next" "$ROOT/current"
+}
+
+go_back() {
     trap - ERR
-    echo "!! FAILED: restoring $OLD and $SAFE"
-    sudo systemctl stop wordle-bot.service || true
-    git reset -q --hard "$OLD"
-    # $SAFE only exists once the dump has finished and been checked.
-    if [ -f "$SAFE" ]; then
-        restore "$SAFE" || { echo "!! RESTORE FAILED: bot left stopped, backup is $SAFE"; exit 2; }
-    fi
-    sudo systemctl start wordle-bot.service
-    echo "!! Rolled back."
+    echo "!! Going back to the previous version. Neither it nor its database was changed."
+    sudo systemctl stop "$SERVICE" || true
+    if [ -n "$old" ]; then point_to "$old"; else rm -f "$ROOT/current"; fi
+    sudo systemctl start "$OLD_SERVICE"
     exit 1
 }
-trap rollback ERR
+trap go_back ERR
 
 echo "== stop and back up"
-sudo systemctl stop wordle-bot.service
-(cd / && sudo -u postgres pg_dump -Fc --no-acl "$DB") > "$SAFE.partial"
-tables=$(sudo -u postgres pg_restore --list < "$SAFE.partial" | grep -c 'TABLE DATA')
-[ "$tables" -ge 11 ]
-mv "$SAFE.partial" "$SAFE"
+sudo systemctl stop "$OLD_SERVICE"
+as_postgres db.backup "$BACKUPS"
 
-echo "== code and schema"
-git merge -q --ff-only "$REF"
-$PY -m pip install -q --user -r requirements.txt
-$PY -m compileall -q bot.py config.py utils cogs db aws
-$PY -m db.migrate "$HOME_GUILD"
-
-echo "== backups and logs"
-sudo install -m 755 db/backup.py /usr/local/bin/wordle-db-backup.py
-sudo mkdir -p /etc/systemd/system/wordle-db-backup.service.d
-printf '[Service]\nEnvironment=BACKUP_BUCKET=%s\n' "$BUCKET" |
-    sudo tee /etc/systemd/system/wordle-db-backup.service.d/bucket.conf >/dev/null
-sudo install -m 644 ops/wordle-bot.logrotate /etc/logrotate.d/wordle-bot
-sudo systemctl daemon-reload
-sudo systemctl start wordle-db-backup.service
+echo "== migrate a copy"
+as_postgres db.recovery upgrade "$HOME_GUILD" "$EXPECTED" | tee "$new/upgrade.log"
+{ grep -E '^(RDS_DBNAME|DATABASE_IDENTITY)=' "$new/upgrade.log"; echo "CROWNLE_REVISION=$sha"; } > "$new/release.env"
 
 echo "== start"
-mark=$(sudo wc -l < /var/log/wordle-bot/bot.log)
-sudo systemctl start wordle-bot.service
-for _ in $(seq 1 30); do
-    new=$(sudo tail -n +"$((mark + 1))" /var/log/wordle-bot/bot.log)
-    grep -q "Heartbeat" <<<"$new" && break
-    sleep 2
+before=$(sudo cat "$LOG" | wc -c)
+point_to "$new"
+sudo systemctl start "$SERVICE"
+open=
+for _ in $(seq "${CROWNLE_WAIT:-90}"); do
+    said=$(sudo tail -c +"$((before + 1))" "$LOG")
+    # The bot says this last, just before it connects.
+    if [ -z "$open" ] && grep -q "Startup checks passed" <<<"$said"; then open=1; trap - ERR; fi
+    if grep -q "Heartbeat" <<<"$said"; then
+        echo "== done: $sha on $(grep -m1 RDS_DBNAME "$new/release.env"). The previous database, $RDS_DBNAME, is still there."
+        exit 0
+    fi
+    [ -n "$open" ] || systemctl is-active -q "$SERVICE" || go_back
+    sleep 1
 done
-grep -q "Slash commands synced" <<<"$new"
-grep -q "Heartbeat" <<<"$new"
-[ "$(grep -c "Failed loading" <<<"$new")" -eq 0 ]
-trap - ERR
-echo "== done. Backup kept at $SAFE"
+[ -n "$open" ] || go_back
+echo "!! The new version is connected but not healthy: see $LOG."
+echo "!! It may have stored results, so the previous version was NOT started again."
+exit 3

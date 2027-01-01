@@ -21,7 +21,7 @@ import asyncpg
 
 from db import checks
 
-FOLDER = "/var/lib/crownle/backups"
+FOLDER = "/var/backups/crownle"
 KEEP = datetime.timedelta(days=14)          # as the privacy policy promises
 STAMP = "%Y%m%dT%H%M%SZ"
 NAME = re.compile(r"crownle-(\d{8}T\d{6}Z)\.(dump|json)(\.partial)?")

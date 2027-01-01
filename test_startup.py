@@ -19,7 +19,7 @@ import discord
 
 import bot as app
 import config
-from db import checks, pool as pool_module, recovery
+from db import checks, pool as pool_module
 from db.migrate import migrate
 from test_admin import Click
 from test_migrations import HOME, legacy, structure

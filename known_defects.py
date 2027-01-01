@@ -10,37 +10,26 @@ back is another case of the same finding, not another finding.
 import asyncio
 import contextlib
 import datetime
-import importlib.metadata
 import io
-import os
-import re
-import subprocess
 import sys
-import tempfile
-import time
 import traceback
 import types
-from urllib.parse import urlsplit
 
 import asyncpg
 import discord
 
-import bot as app
 from cogs import server as server_module
 from cogs.admin import AdminCog, import_history
 from cogs.banned_users import BannedUsersCog
 from cogs.monthly_winners import MonthlyWinnersCog
 from cogs.privacy import PrivacyCog
 from cogs.server import ServerCog, purge_departed_guilds
-from db.migrate import migrate
 from test_admin import Server, choice
 from test_distribution import SAMPLE, drawn
 from test_guild_isolation import (
     ALEX, KIM, NOW, SAM, TODAY, UTC, Channel, Guild, Message, World, deliver, kind, summary, user,
 )
-from test_migrations import HOME, legacy, structure
 from testing import doubles
-from testing.database import temporary
 from utils import awards, parsing, worldwide
 from utils import guild_context as gc
 from utils.admin_helpers import wordle_date_for_number
@@ -170,87 +159,6 @@ async def _(w):
     assert await s.score(sam, Y) == "none"
     await run_import()
     return await s.score(sam, Y)
-
-
-@defect("03", "A restore that fails can leave the database empty or half full",
-        should={"empty file": "unchanged", "cut at 10%": "unchanged", "cut at 20%": "unchanged",
-                "cut at 50%": "unchanged", "reading stops between two tables": "unchanged"},
-        today={"empty file": "0 rows left", "cut at 10%": "0 rows left", "cut at 20%": "0 rows left",
-               "cut at 50%": "unchanged", "reading stops between two tables": "1716 rows left"})
-async def _(w):
-    """The restore() of ops/upgrade.sh itself, with `sudo` reduced to running the command.
-
-    Everything goes through one transaction, and that ends with COMMIT when the input ends.
-    Only a cut that leaves a broken row behind, as in the middle of the file, is noticed.
-    """
-    script = open("ops/upgrade.sh", encoding="utf-8").read()
-    body = script[script.index("restore() {"):script.index("\nrollback() {")]
-    admin = os.environ["TEST_ADMIN_DSN"]
-    u = urlsplit(admin)
-    env = {"PATH": os.environ["PATH"], "PGHOST": u.hostname, "PGUSER": u.username,
-           "PGPASSWORD": u.password}
-
-    def shell(text):
-        return subprocess.run(
-            ["bash", "-c", "set -euo pipefail\nsudo() { shift 2; \"$@\"; }\n" + text],
-            env=env, capture_output=True, timeout=30)
-
-    async def everything(name):
-        """Each row of each table, the sequences, and the schema with its row policies."""
-        c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
-        try:
-            tables = [r[0] for r in await c.fetch(
-                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
-            return {
-                "rows": {t: sorted(r[0] for r in await c.fetch(f'SELECT t::text FROM "{t}" t')) for t in tables},
-                "sequences": sorted(map(str, await c.fetch(
-                    "SELECT sequencename::text, last_value FROM pg_sequences WHERE schemaname = 'public'"))),
-                **dict(zip(("columns", "constraints", "indexes", "policies", "row security"), await structure(c))),
-            }
-        finally:
-            await c.close()
-
-    # A migrated database with a row in every table, and enough scores to cut through.
-    conn = await legacy(w.dbs)
-    await conn.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
-                       "SELECT 9, md5(n::text), n, DATE '2021-06-19' + n, 4 FROM generate_series(1, 1700) n")
-    await migrate(conn, HOME)
-    await conn.close()
-    name, found = w.dbs.made[-1], {}
-    before = await everything(name)
-    async with asyncpg.create_pool(admin, min_size=1, max_size=1) as owner, \
-            temporary(owner, "ROLE", "wordleadmin"):      # the name that script expects
-        try:
-            with tempfile.TemporaryDirectory() as folder:
-                whole = f"{folder}/whole"
-                made = shell(f"pg_dump -Fc --no-acl {name} > {whole}")
-                assert made.returncode == 0, made.stderr
-                # The function works with a good backup, so a difference below is the damage.
-                done = shell(f"DB={name}\n{body}\nrestore {whole}")
-                assert done.returncode == 0 and await everything(name) == before, done.stderr
-                data = open(whole, "rb").read()
-                stops = ("sudo() { shift 2; if [ $1 = pg_restore ]; then "
-                         "\"$@\" | sed '/^COPY public.summary_log /,$d'; return 1; else \"$@\"; fi; }\n")
-                for label, size, setup in (
-                    ("empty file", 0, ""), ("cut at 10%", 0.1, ""), ("cut at 20%", 0.2, ""),
-                    ("cut at 50%", 0.5, ""), ("reading stops between two tables", 1, stops),
-                ):
-                    with open(f"{folder}/part", "wb") as f:
-                        f.write(data[:int(len(data) * size)])
-                    failed = shell(f"{setup}DB={name}\n{body}\nrestore {folder}/part")
-                    assert failed.returncode != 0, label
-                    after = await everything(name)
-                    parts = [part for part in before if after[part] != before[part]]
-                    found[label] = f"{sum(map(len, after['rows'].values()))} rows left" if parts else "unchanged"
-                    print(f"    {label}: " + (", ".join(parts) + " differ" if parts else "identical"))
-                    if parts:
-                        assert shell(f"DB={name}\n{body}\nrestore {whole}").returncode == 0
-                        assert await everything(name) == before
-        finally:
-            c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
-            await c.execute("DROP OWNED BY wordleadmin")        # in the database made above
-            await c.close()
-    return found
 
 
 @defect("08", "A crash between recording a summary and posting it loses that day's board for good",
@@ -651,8 +559,6 @@ async def _(w):
     assert str(SAM) in str(i.replies[0].to_dict())
     return "private" if i.private == [True] else "public"
 
-
-# ── starting and staying up ───────────────────────────────────────────────────
 
 async def main():
     surprises = 0

@@ -1,0 +1,166 @@
+# Runbook
+
+How Crownle is installed, upgraded, backed up and recovered on its one server. Names of
+servers, buckets, accounts and people are left out on purpose.
+
+## What is where
+
+| Path | What | Readable by |
+|---|---|---|
+| `/opt/crownle/repo` | A clone, only used to fetch versions | everyone |
+| `/opt/crownle/releases/<time>-<commit>/` | One version: code, its own packages in `venv/`, and `release.env` | everyone |
+| `/opt/crownle/current` | Link to the version in use | everyone |
+| `current/release.env` | `RDS_DBNAME`, `DATABASE_IDENTITY`, `CROWNLE_REVISION` | everyone |
+| `/etc/crownle/bot.env` | Discord token, database server, where its password is kept | root |
+| `/etc/crownle/backup.env` | `BACKUP_BUCKET`, `AWS_REGION` | root |
+| `/var/backups/crownle` | Backups of the last 14 days | postgres |
+| `/var/log/wordle-bot/bot.log` | The log. Alarms read it | root |
+
+The units and the log rotation are in this folder. The bot and its nightly backup read the
+database's name and identity from the same `release.env`, so they can't drift apart.
+
+## Starting
+
+The bot checks all of this before it connects to Discord, and stays offline if any is wrong:
+
+- The database is the expected one (`DATABASE_IDENTITY`) and not in quarantine.
+- Exactly the migrations of this version have been applied.
+- Its role can't get around row security, and every table has exactly the expected policy.
+- A trial row stored as one made-up server can't be seen, changed, deleted or added to by another.
+- Every feature loads, and Discord confirms every command.
+
+| Exit status | Meaning | systemd |
+|---|---|---|
+| 0 | Somebody stopped it | stays stopped |
+| 1 | It failed, and trying again may help: no network, no database, Discord refused | starts it again, 5 times in 10 minutes |
+| 78 | The database is not right. Someone has to look | stays stopped |
+
+`⛔ Not starting:` in the log is followed by every reason. After `StartLimitBurst`, start it with
+`systemctl reset-failed crownle && systemctl start crownle`.
+
+**The sign of life.** `Heartbeat` is logged every five minutes only if the bot is connected, its
+background jobs are running and on time, and a trial result can be stored. Otherwise the log says
+`Liveness signal withheld` and why, and the alarm goes off once the signals stop.
+
+**One bot per account.** The lock is on `~/.crownle.lock` of the account the bot runs as. A bot
+under another account, on another computer, or from before this version is not noticed.
+
+## Upgrading
+
+    ops/upgrade.sh GIT_REF
+
+It builds the version in its own folder while the bot goes on, stops the bot, makes a backup,
+copies the database, migrates the copy, compares every existing row, and starts the new version.
+The old version and its database are never changed.
+
+| It ends with | Then |
+|---|---|
+| status 0 | The new version is running and healthy |
+| status 1, `Nothing has changed` | It couldn't be built. The bot was never stopped |
+| status 1, `Going back` | It failed before it connected to Discord. The old version is running again |
+| status 3 | It connected, but isn't healthy. **Don't start the old version:** the new database may already hold results. Repair forward |
+| no answer, for example after a power cut | `current` still points to one whole version with its own database. Run it again |
+
+If existing rows changed, it stops and shows how many per table, for example
+`scores -1 +1`. If that is exactly what the migration is meant to do, pass it as the third
+argument.
+
+After a good week, remove the previous version's folder by hand. Its database holds personal
+data, so it has to go within 14 days: see *Deleting a database*.
+
+### The first time
+
+The previous bot is another service, with its own folder, packages and database. Leave all of them
+alone.
+
+1. Install the units, create both files in `/etc/crownle`, clone the repository, and create the
+   accounts and folders in the table above.
+2. Run `sudo -u postgres python -m db.recovery status` from a checkout with its packages. Put the
+   name and identity of the database in use into `/opt/crownle/release.env`.
+3. Rehearse everything on another server with invented data first.
+4. `OLD_SERVICE=<previous>.service ops/upgrade.sh GIT_REF <home server's ID> "<expected changes>"`
+5. Disable the previous service and its backup timer. Enable `crownle.service` and
+   `crownle-backup.timer`.
+
+If the old database is called `postgres`, it is PostgreSQL's own administrative database. Other
+programs may use it. Nothing here deletes, renames or swaps it.
+
+## Backups
+
+Every night at 03:30 UTC, and before every upgrade. Each is two files: the dump, and a manifest
+with the database's identity, time, commit, migrations, size and SHA-256 of the dump, the number of
+rows and a SHA-256 per table, the sequences, the owners and the complete schema. Dump and manifest
+are made from the same snapshot, while the bot goes on.
+
+A backup stops with an error if the database is not the one in `release.env`, or is in quarantine.
+Tables that aren't Crownle's are in the dump too, and are listed as a warning.
+
+Files in `/var/backups/crownle` are deleted after 14 days, by the time in their name. Only files
+named exactly like ours are touched.
+
+### To check regularly (each needs access to the account)
+
+- [ ] The bucket's lifecycle rule covers `daily/`, expires after 14 days, and also removes old
+      object versions and unfinished uploads.
+- [ ] The newest backup is less than 25 hours old, and has both files.
+- [ ] An alarm exists for a missing backup, and has been seen to go off.
+- [ ] Other copies: dumps in home folders, disk snapshots, old `pre-upgrade-*` files, a developer's computer.
+- [ ] A restore of the newest backup, as below, ends with `is verified`.
+
+## Restoring
+
+    sudo -u postgres env $(cat /opt/crownle/current/release.env) \
+        /opt/crownle/current/venv/bin/python -m db.recovery restore DUMP
+
+This never touches the database in use. It checks the file against its manifest, loads it into a new
+database, and compares every table, sequence and line of the schema. The new database is in
+quarantine from before its first row. If anything differs, it is deleted again.
+
+If the whole server was lost, the identity isn't the configured one any more. Then give the identity
+from the last known `release.env` as a second argument.
+
+**Quarantine** is a setting that PostgreSQL keeps with the database, through renames and restarts.
+Only a superuser can change it. The bot checks it on every new connection. If it finds one at
+start, it goes online without any database, and answers every command with "My data is being
+checked". The alarm goes off.
+
+### Going live with a restored database: not possible yet
+
+After a restore, whatever players deleted since the backup is back. It has to be deleted again
+before anyone can see it, and there is no record yet to do that from. Until there is:
+
+- No command lifts a quarantine.
+- `swap`, which puts a restored copy in the live database's place, refuses to run except on a server
+  started with `crownle.rehearsal=on`.
+
+If the live database is lost before then, keep the bot stopped, restore into quarantine, and decide
+by hand with the owner. Don't remove the mark to get going again.
+
+| If it is interrupted | Result | Then |
+|---|---|---|
+| While creating, loading or comparing | A copy marked `unfinished`, or an empty one without a mark | `discard` it. Drop an empty `crownle_restored_…` by hand |
+| During the swap | Both names as before | Run `swap` again |
+| After the swap | The restored database has the live name, and is in quarantine | `undo PREVIOUS` to go back |
+
+`swap` refuses while anything is connected to either database. Stop the bot first.
+
+### What is not detected
+
+- **An older backup loaded by hand into the same database.** Its identity stays the same and nothing
+  in it shows that newer results are missing. Always restore with the tool.
+- The same is true for a disk snapshot that is put back, and for a copy of PostgreSQL's whole data folder.
+- The bot's role owns its tables, so a mistake in the bot's own code could switch row security off.
+  The next start would notice.
+- Results stored in the minutes between a backup and a loss are gone. A backup is up to 24 hours old.
+
+## Deleting a database
+
+- A quarantined copy: `python -m db.recovery discard NAME`. It refuses everything else.
+- A previous version's database: by hand, and only after looking. List what is in it, check that
+  nothing else uses it, get the owner's approval, then `DROP DATABASE`. No script does this.
+
+## Packages
+
+`requirements.txt` has every package at one version with its hashes, made from `requirements.in`.
+`testing/check_dependencies.sh` installs it twice from nothing and compares. To update, run the
+command in `requirements.in`, read the changes, and let the tests pass.

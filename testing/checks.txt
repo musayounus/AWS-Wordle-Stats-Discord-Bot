@@ -200,6 +200,13 @@ test_timezones.py
     check_a_streak_lasts_until_the_missed_puzzle_is_over
     check_a_summary_is_dated_by_the_servers_clock
     check_without_a_clock_only_certain_days_are_used
+test_upgrade.py
+    check_the_first_and_the_next_upgrade
+    check_a_version_that_cannot_be_built_never_stops_the_bot
+    check_every_failure_before_discord_goes_back
+    check_after_discord_nothing_goes_back
+    check_being_killed_leaves_one_whole_version
+    check_the_bot_and_its_backup_read_the_same_settings
 utils/user_resolver.py
     '@ECLIPSE'
     '<@123456789012345678>'

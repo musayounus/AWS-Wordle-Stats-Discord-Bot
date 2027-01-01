@@ -1,0 +1,28 @@
+# /etc/systemd/system/crownle.service
+[Unit]
+Description=Crownle Discord bot
+Wants=network-online.target
+After=network-online.target postgresql.service
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+User=crownle
+WorkingDirectory=/opt/crownle/current
+# The token and where the database server is: readable by root only.
+EnvironmentFile=/etc/crownle/bot.env
+# Which database, written by ops/upgrade.sh. The nightly backup reads the same file.
+EnvironmentFile=/opt/crownle/current/release.env
+ExecStart=/opt/crownle/current/venv/bin/python bot.py
+Restart=on-failure
+RestartSec=15
+# The bot found something wrong that a restart can't change. See NEEDS_ATTENTION in bot.py.
+RestartPreventExitStatus=78
+StandardOutput=append:/var/log/wordle-bot/bot.log
+StandardError=append:/var/log/wordle-bot/bot.log
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
