@@ -20,7 +20,7 @@ echo "ok  untracked files stay out ($(wc -l <<<"$after") files packaged, 7 stray
 git clean -fdqx
 
 sed -i 's/ -o com.docker.network.bridge.gateway_mode_ipv4=isolated//' testing/run.sh
-if output=$(bash testing/run.sh -- python test_database_guard.py 2>&1) ||
+if output=$(bash testing/run.sh -- python test_migrations.py 2>&1) ||
         ! grep -q 'NotDisposable.*this computer (gateway' <<<"$output"; then
     echo "FAILED: an open network was not noticed"; echo "$output"; exit 1
 fi
