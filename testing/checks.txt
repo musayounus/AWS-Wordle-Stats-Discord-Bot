@@ -129,6 +129,24 @@ test_migrations.py
 test_pool_credentials.py
     test_each_connection_sees_the_rotated_secret
     test_password_is_a_callable_not_a_string
+test_recovery.py
+    check_a_complete_backup_brings_back_everything
+    check_rows_stored_during_a_backup
+    check_who_may_be_backed_up
+    check_others_in_the_same_database_are_reported_and_never_copied
+    check_a_file_that_is_not_the_backup_is_refused_at_once
+    check_a_cut_dump_never_passes
+    check_a_dump_that_leaves_something_out
+    check_a_database_that_was_already_wrong
+    check_a_lost_connection_or_full_disk
+    check_being_killed_at_any_step_of_a_restore
+    check_being_killed_at_any_step_of_the_swap
+    check_what_a_swap_refuses
+    check_corrections_after_a_restore
+    check_an_older_backup_of_the_same_run
+    check_an_upgrade_leaves_the_live_database_alone
+    check_only_our_own_old_files_are_deleted
+    check_both_files_are_sent_with_their_checksum
 test_seasons.py
     test_column_is_honoured
     test_combined_era_drops_the_era_predicate

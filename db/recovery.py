@@ -1,0 +1,309 @@
+"""Copies of the database: restoring a backup, and preparing an upgrade.
+
+    python -m db.recovery status
+    python -m db.recovery restore DUMP [IDENTITY]     into a new, quarantined database
+    python -m db.recovery swap COPY                   put it in the live one's place
+    python -m db.recovery undo PREVIOUS               and back again
+    python -m db.recovery discard COPY                delete a quarantined copy
+    python -m db.recovery upgrade [HOME_GUILD] [EXPECTED]    see ops/upgrade.sh
+
+Nothing here writes to the live database. A restore fills a new one, which carries a
+quarantine mark from before its first row, and the bot refuses a marked database. There is
+deliberately no command that lifts a quarantine: first the deletions made after the backup
+have to be repeated, and the record they would be read from does not exist yet. Until then
+`swap` only works on a server started for rehearsals.
+"""
+import asyncio
+import collections
+import contextlib
+import datetime
+import difflib
+import json
+import os
+import pathlib
+import secrets
+import sys
+import tempfile
+
+import asyncpg
+
+from db import checks
+from db.backup import KEEP, Failed, connect, describe, run, sequences, sha256, utcnow
+from db.migrate import migrate
+
+HUB = "template1"       # where to stand while databases are created and renamed
+SERVERS_OWN = ("postgres", "template0", "template1")
+
+
+def step(name):
+    print(f"== {name}", flush=True)
+
+
+def quoted(name):
+    return '"' + name.replace('"', '""') + '"'
+
+
+@contextlib.asynccontextmanager
+async def hub():
+    """One recovery at a time."""
+    conn = await connect(HUB)
+    try:
+        if not await conn.fetchval("SELECT pg_try_advisory_lock(hashtext('crownle.recovery'))"):
+            raise Failed("another recovery is running")
+        yield conn
+    finally:
+        await conn.close()
+
+
+async def marks(conn):
+    """{database: (identity, quarantine mark or None)}"""
+    return {r["datname"]: (r["identity"], r["mark"]) for r in await conn.fetch("""
+        SELECT datname, (SELECT system_identifier FROM pg_control_system()) || '/' || d.oid AS identity,
+               (SELECT option_value FROM pg_options_to_table(s.setconfig)
+                WHERE option_name = 'crownle.quarantine') AS mark
+        FROM pg_database d LEFT JOIN pg_db_role_setting s ON s.setdatabase = d.oid AND s.setrole = 0
+        ORDER BY datname""")}
+
+
+async def mark(conn, name, text):
+    await conn.execute(f"ALTER DATABASE {quoted(name)} SET crownle.quarantine = '{text}'")
+
+
+def new_name(kind):
+    return f"crownle_{kind}_{utcnow():%Y%m%d_%H%M%S}_{secrets.token_hex(2)}"
+
+
+def identify(dump, identity, now=None):
+    """The manifest of a backup that is complete, recent and of the expected database."""
+    dump = pathlib.Path(dump)
+    try:
+        manifest = json.loads(dump.with_suffix(".json").read_text(encoding="utf-8"))
+        size, digest, made = manifest["size"], manifest["sha256"], datetime.datetime.fromisoformat(manifest["created"])
+    except (OSError, ValueError, KeyError) as e:
+        raise Failed(f"{dump.name} has no usable manifest: {e!r}") from None
+    if manifest.get("format") != 1:
+        raise Failed("this manifest is from another version of the backup tool")
+    if dump.stat().st_size != size or sha256(dump) != digest:
+        raise Failed(f"{dump.name} is not the file its manifest describes")
+    if not identity or manifest["identity"] != identity:
+        raise Failed(f"this is a backup of database {manifest['identity']}, not of {identity}")
+    if not datetime.timedelta(0) <= (now or utcnow()) - made <= KEEP:
+        raise Failed(f"this backup is from {made:%Y-%m-%d}: only the last {KEEP.days} days may be restored")
+    return manifest
+
+
+async def differences(conn, manifest):
+    """Where the connected database is not what the manifest describes."""
+    found, here = [], await describe(conn)
+    for part in ("database", "roles"):
+        was, now = ({k: v for k, v in x[part].items() if k != "name"} for x in (manifest, here))
+        found += [f"{part}: {k} is {now.get(k)}, not {was.get(k)}" for k in was | now if was.get(k) != now.get(k)]
+    for table in sorted(manifest["tables"] | here["tables"]):
+        was, now = manifest["tables"].get(table), here["tables"].get(table)
+        if was != now:
+            found.append(f"{table}: " + (
+                "is not in the backup" if was is None else "is missing" if now is None else
+                f"{now['rows']} rows, not {was['rows']}" if was["rows"] != now["rows"] else "other contents"))
+    actual, low, high = await sequences(conn), manifest["sequences"]["from"], manifest["sequences"]["to"]
+    if set(actual) != set(high) or not all(low.get(n, [0, False]) <= actual[n] <= high[n] for n in high):
+        found.append(f"sequences: {actual}, not between {low} and {high}")
+    found += [f"schema: {line}" for line in difflib.unified_diff(manifest["schema"], here["schema"], n=0, lineterm="")
+              if line[0] in "+-" and line[:3] not in ("+++", "---")]
+    return found
+
+
+async def as_the_bot(conn, role):
+    """What the bot would object to, seen with the bot's own rights."""
+    async with conn.transaction():
+        await conn.execute(f"SET LOCAL ROLE {quoted(role)}")
+        return await checks.problems(conn)
+
+
+def stop_on(found):
+    if found:
+        more = f"\n  and {len(found) - 20} more" if len(found) > 20 else ""
+        raise Failed("the copy is not right:\n  " + "\n  ".join(found[:20]) + more)
+
+
+@contextlib.asynccontextmanager
+async def copy(admin, kind, source, like):
+    """A new marked database that is removed again unless the block succeeds."""
+    name = new_name(kind)
+    await admin.execute(
+        f"CREATE DATABASE {quoted(name)} OWNER {quoted(like['owner'])} TEMPLATE {quoted(source)} "
+        f"ENCODING '{like['encoding']}' LC_COLLATE '{like['collate']}' LC_CTYPE '{like['ctype']}'")
+    try:
+        step("mark")
+        await mark(admin, name, "unfinished")
+        yield name
+    except BaseException:
+        try:
+            await admin.execute(f"DROP DATABASE {quoted(name)} WITH (FORCE)")
+        except Exception:
+            print(f"⚠️ Could not delete the unfinished copy {name}. It is in quarantine.", flush=True)
+        raise
+
+
+async def restore(dump, identity):
+    """Load a backup into a database of its own and prove it. Returns the new name."""
+    step("identify")
+    manifest = identify(dump, identity)
+    with tempfile.TemporaryDirectory(dir=pathlib.Path(dump).parent, prefix=".restore-") as work:
+        step("read the dump to its end")
+        sql = pathlib.Path(work) / "restore.sql"
+        run("pg_restore", "-f", sql, dump)
+        async with hub() as admin:
+            step("create")
+            async with copy(admin, "restored", "template0", manifest["database"]) as name:
+                step("load")
+                run("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-d", name, "-f", sql)
+                step("verify")
+                conn = await connect(name)
+                try:
+                    stop_on(await differences(conn, manifest))
+                    stop_on(await as_the_bot(conn, manifest["role"]))
+                finally:
+                    await conn.close()
+                step("record")
+                # About the backup. What is corrected in the copy later doesn't change it.
+                await mark(admin, name, f"verified against {manifest['sha256'][:16]} of {manifest['created'][:19]}")
+    step("done")
+    return name
+
+
+async def swap(name, live, identity):
+    """Give a verified copy the live database's name. The old one keeps its data under another."""
+    async with hub() as admin:
+        if await admin.fetchval("SELECT current_setting('crownle.rehearsal', true)") != "on":
+            raise Failed("a restored database can't go live yet: nothing repeats the deletions made since the backup")
+        if live in SERVERS_OWN:
+            raise Failed(f"{live} is the server's own database, and may hold more than Crownle")
+        known = await marks(admin)
+        if name not in known and (known.get(live, (None, None))[1] or "").startswith("verified "):
+            return None                                     # an earlier attempt got through
+        if not (known.get(name, (None, None))[1] or "").startswith("verified "):
+            raise Failed(f"{name} is not a verified copy")
+        if live in known and known[live] != (identity, None):
+            raise Failed(f"{live} is not the database that is in use ({known[live][0]}, {known[live][1]})")
+        # Judged as it is now, which corrections may have made different from its backup.
+        conn = await connect(name)
+        try:
+            stop_on(await as_the_bot(conn, await conn.fetchval(
+                "SELECT tableowner FROM pg_tables WHERE tablename = 'scores'")))
+        finally:
+            await conn.close()
+        previous = new_name("before") if live in known else None
+        step("swap")
+        async with admin.transaction():
+            if previous:
+                await admin.execute(f"ALTER DATABASE {quoted(live)} RENAME TO {quoted(previous)}")
+                step("between the two names")
+            await admin.execute(f"ALTER DATABASE {quoted(name)} RENAME TO {quoted(live)}")
+            step("before the commit")
+        step("swapped")
+        return previous
+
+
+async def undo(previous, live, identity):
+    """Put the old database back, as long as the restored one was never used."""
+    async with hub() as admin:
+        known = await marks(admin)
+        if known.get(previous) != (identity, None):
+            raise Failed(f"{previous} is not the database that was in use")
+        if not known.get(live, (None, None))[1]:
+            raise Failed(f"{live} is not in quarantine, so it may have been used")
+        name = new_name("restored")
+        async with admin.transaction():
+            await admin.execute(f"ALTER DATABASE {quoted(live)} RENAME TO {quoted(name)}")
+            await admin.execute(f"ALTER DATABASE {quoted(previous)} RENAME TO {quoted(live)}")
+        return name
+
+
+async def discard(name, live):
+    async with hub() as admin:
+        if name == live or name in SERVERS_OWN or not (await marks(admin)).get(name, (None, None))[1]:
+            raise Failed(f"only a quarantined copy can be deleted here, and {name} is not one")
+        await admin.execute(f"DROP DATABASE {quoted(name)}")
+
+
+async def changes(old, new):
+    """What an upgrade did to the rows that were there, as {table: "-gone +new"}."""
+    found = {}
+    for (table,) in await old.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1"):
+        if table == "schema_migrations":
+            continue
+        rows = [[r[0] for r in await c.fetch(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 "
+            "ORDER BY 1", table)] for c in (old, new)]
+        both = ", ".join(quoted(c) for c in rows[0] if c in rows[1])
+        was, now = [collections.Counter(r[0] for r in await c.fetch(
+            f"SELECT ROW({both})::text FROM {quoted(table)}")) for c in (old, new)]
+        if len(set(rows[0]) - set(rows[1])) or was != now:
+            found[table] = f"-{(was - now).total()} +{(now - was).total()}"
+    return found
+
+
+async def upgrade(live, identity, home=None, expected=""):
+    """Migrate a copy of the live database. Returns its name and identity; the live one is only read.
+
+    Refuses changes to existing rows, unless they are exactly the `expected` ones.
+    """
+    async with hub() as admin:
+        source = await connect(live)
+        try:
+            await checks.guard(source, identity)            # a quarantined one can't get out this way
+            if foreign := await checks.unexpected_objects(source):
+                raise Failed(f"{live} holds more than Crownle: " + "; ".join(foreign))
+            was = await describe(source)
+            was["sequences"] = dict.fromkeys(("from", "to"), await sequences(source))
+        finally:
+            await source.close()
+        step("copy")
+        async with copy(admin, "live", live, was["database"]) as name:
+            old, new = await connect(live), await connect(name)
+            try:
+                stop_on(await differences(new, was))
+                step("migrate")
+                await new.execute(f"SET ROLE {quoted(was['role'])}")
+                await migrate(new, home)
+                await new.execute("RESET ROLE")
+                step("compare")
+                changed = "; ".join(f"{t} {c}" for t, c in (await changes(old, new)).items())
+                if changed != expected:
+                    raise Failed(f"existing rows changed: {changed or 'none'}. Expected: {expected or 'none'}")
+                stop_on(await as_the_bot(new, was["role"]))
+            finally:
+                await old.close()
+                await new.close()
+            step("open")
+            await admin.execute(f"ALTER DATABASE {quoted(name)} RESET crownle.quarantine")
+            return name, (await marks(admin))[name][0]
+
+
+async def main(command="status", *args):
+    live, identity = os.environ.get("RDS_DBNAME"), os.environ.get("DATABASE_IDENTITY")
+    if command == "status":
+        async with hub() as admin:
+            for name, (number, text) in (await marks(admin)).items():
+                print(f"{name:45} {number:30} {'quarantined: ' + text if text else ''}"
+                      + ("  <- in use" if (name, number) == (live, identity) else ""))
+    elif command == "restore":
+        print(f"{await restore(args[0], args[1] if len(args) > 1 else identity)} is verified, and in quarantine.")
+    elif command == "swap":
+        print(f"Swapped. The previous database is {await swap(args[0], live, identity)}.")
+    elif command == "undo":
+        print(f"{live} is back. The restored copy is {await undo(args[0], live, identity)}.")
+    elif command == "discard":
+        await discard(args[0], live)
+    elif command == "upgrade":
+        name, number = await upgrade(live, identity, *args)
+        print(f"RDS_DBNAME={name}\nDATABASE_IDENTITY={number}")
+    else:
+        raise Failed(f"there is no command {command}")
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main(*sys.argv[1:]))
+    except (Failed, checks.Unsafe, asyncpg.PostgresError, OSError, IndexError) as e:
+        sys.exit(f"❌ Stopped: {type(e).__name__}: {e}")

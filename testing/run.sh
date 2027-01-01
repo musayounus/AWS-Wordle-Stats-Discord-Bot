@@ -55,8 +55,9 @@ isolated() {
     docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated \
         --label "run=$RUN" "$name" >/dev/null || return 1
     docker run -d --name "$name-db" --label "run=$RUN" --network "$name" --network-alias db \
-        --tmpfs /var/lib/postgresql/data -e POSTGRES_PASSWORD=synthetic \
-        postgres:17 -c "crownle.test_run=$token" -c fsync=off >/dev/null || return 1
+        --tmpfs /var/lib/postgresql/data --tmpfs /small:size=24m,uid=999,gid=999,mode=700 \
+        -e POSTGRES_PASSWORD=synthetic \
+        postgres:17 -c "crownle.test_run=$token" -c crownle.rehearsal=on -c fsync=off >/dev/null || return 1
     for _ in $(seq 120); do
         docker exec "$name-db" pg_isready -q -h 127.0.0.1 -U postgres && break
         sleep 0.25
@@ -67,7 +68,8 @@ isolated() {
     echo "network: $(docker network inspect -f \
         'internal={{.Internal}}, gateway mode {{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' \
         "$name"), published ports: $(docker port "$name-db" | wc -l), server $server"
-    docker run --rm --label "run=$RUN" --network "$name" \
+    # /small, here and above, is for filling up: a disk that really is full.
+    docker run --rm --label "run=$RUN" --network "$name" --tmpfs /small:size=1m \
         -e TEST_ADMIN_DSN=postgres://postgres:synthetic@db:5432/postgres \
         -e "CROWNLE_TEST_RUN=$token" -e "CROWNLE_TEST_SERVER=$server" -e "CROWNLE_TEST_NOW=${NOW:-}" \
         "$RUN" "$@"
