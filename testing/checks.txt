@@ -164,6 +164,14 @@ test_seasons.py
     test_season_of_wordle
     test_snapshot_comparable_against_the_passed_season
     test_summary_window_uses_the_summarys_season_not_today
+test_startup.py
+    check_a_healthy_bot_starts
+    check_each_wrong_database_keeps_it_offline
+    check_every_hole_in_the_row_policies_is_found
+    check_the_checks_change_nothing
+    check_a_missing_feature_or_command_keeps_it_offline
+    check_a_quarantined_bot_answers_without_data
+    check_a_swap_under_a_running_bot_is_noticed
 test_story.py
     test_a_crown_run_ends
     test_a_crown_run_goes_on

@@ -71,7 +71,10 @@ CHAMPION_WEIGHTS = {
 AWS_REGION       = os.getenv("AWS_REGION", "eu-central-1")
 RDS_SECRET_ARN   = os.getenv("RDS_SECRET_ARN")
 RDS_HOST         = os.getenv("RDS_HOST")
-RDS_DBNAME       = os.getenv("RDS_DBNAME", "postgres")
+RDS_DBNAME       = os.getenv("RDS_DBNAME")
+# Which database that has to be, as `python -m db.recovery status` shows it. A name alone
+# can end up on another database, for example after a restore.
+DATABASE_IDENTITY = os.getenv("DATABASE_IDENTITY")
 RDS_PORT         = int(os.getenv("RDS_PORT", 5432))
 # Set to connect straight to a database without AWS, e.g. for local development.
 DATABASE_URL     = os.getenv("DATABASE_URL")

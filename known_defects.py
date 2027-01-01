@@ -134,28 +134,6 @@ async def a_quarter_of_play(s, g, ch, days):
     assert await s.score(sam, MARCH_31) == 3
 
 
-async def start(pool, broken=None, sync_error=None):
-    """Run the real setup_hook, without Discord. True if the bot would go on to connect."""
-    async def load(name):
-        if name == broken:
-            raise RuntimeError("feature is broken")
-
-    async def create():
-        return pool
-
-    async def sync(guild=None):
-        if sync_error:
-            raise sync_error
-
-    with swapped(app, create_db_pool=create), swapped(app.bot, load_extension=load), \
-            swapped(app.bot.tree, sync=sync):
-        try:
-            await app.setup_hook()
-            return True
-        except Exception:
-            return False
-
-
 # ── data that is lost, comes back or is half written ──────────────────────────
 
 @defect("01", "A server that rejoins while the purge runs loses everything",
@@ -675,27 +653,6 @@ async def _(w):
 
 
 # ── starting and staying up ───────────────────────────────────────────────────
-
-@defect("17", "The bot goes online even when one of its features failed to load",
-        should=False, today=True)
-async def _(w):
-    assert await start(w.pool)
-    return await start(w.pool, broken="cogs.privacy")
-
-
-@defect("17", "The bot goes online even when its commands could not be registered",
-        should=False, today=True)
-async def _(w):
-    return await start(w.pool, sync_error=RuntimeError("Discord refused the commands"))
-
-
-@defect("18", "The bot starts as a database superuser, for whom servers are not kept apart",
-        should=False, today=True)
-async def _(w):
-    async with asyncpg.create_pool(w.dbs.dsn(w.dbs.made[0], admin=True), min_size=1, max_size=1) as admin:
-        assert await admin.fetchval("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
-        return await start(admin)
-
 
 @defect("24", "Any Python program with bot.py in its name stops the bot from starting",
         should=False, today=True)

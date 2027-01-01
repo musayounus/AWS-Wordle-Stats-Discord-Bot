@@ -2,7 +2,6 @@ import os
 import sys
 import io
 import datetime
-import pkgutil
 import functools
 import traceback
 import discord
@@ -42,8 +41,16 @@ load_dotenv()
 import config
 
 from db import checks
-from utils.guild_context import enter_guild
-from utils.i18n import CommandTranslator, t
+from db.pool import create_db_pool
+from utils.guild_context import GuildSettings, enter_guild, use
+from utils.i18n import DISCORD_LOCALES, CommandTranslator, t
+
+# Every feature. One that is missing or broken keeps the bot offline.
+COGS = (
+    "achievements", "admin", "banned_users", "crowns", "distribution", "events", "fails", "help",
+    "leaderboard", "monthly_winners", "period_awards", "privacy", "puzzle", "server", "streaks",
+    "uncontended_crowns", "versus",
+)
 
 
 class GuildTree(app_commands.CommandTree):
@@ -53,6 +60,14 @@ class GuildTree(app_commands.CommandTree):
         if interaction.guild_id is None:
             await interaction.response.send_message(
                 t("I keep score per server, so use me inside one."), ephemeral=True)
+            return False
+        if bot.pg_pool is None:     # in quarantine: see setup_hook
+            if interaction.type is discord.InteractionType.application_command:
+                use(GuildSettings(interaction.guild_id, language=DISCORD_LOCALES.get(
+                    str(interaction.guild_locale), "en")))
+                await interaction.response.send_message(
+                    t("🔧 My data is being checked, so I can't do anything right now. "
+                      "Nothing was saved or deleted. Please try again later."), ephemeral=True)
             return False
         settings = await enter_guild(bot.pg_pool, interaction.guild_id)
         if (getattr(interaction.namespace, "era", None) == "legacy"
@@ -94,7 +109,7 @@ bot = commands.Bot(
     allowed_installs=app_commands.AppInstallationType(guild=True, user=False),
     allowed_mentions=discord.AllowedMentions(everyone=False, roles=False),
 )
-
+bot.pg_pool = None      # until the database has passed its checks
 bot.connected = False   # to Discord's gateway
 
 # Testing-mode hardening: admin-only slash invocations, every response
@@ -128,42 +143,31 @@ if config.TESTING_MODE:
             pass
         return False
 
-# Database pool
-from db.pool import create_db_pool
-
 @bot.event
 async def setup_hook():
-    # 1) Connect to the database. The schema is applied separately: python -m db.migrate
-    bot.pg_pool = await create_db_pool()
-    print("✅ Database pool initialized.")
-
-    # 2) Load all cogs. Discovered rather than listed, so a new cogs/*.py is
-    # picked up without also having to register it here. Cogs are independent,
-    # so alphabetical load order is fine.
-    #
-    # Resolved against this file, not the process CWD: a bare "cogs" would yield
-    # nothing if the bot were ever started from another directory, and an empty
-    # list loads no cogs while printing no error at all.
-    cogs_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cogs")
-    COGS_LIST = [f"cogs.{m.name}" for m in pkgutil.iter_modules([cogs_dir])]
-    if not COGS_LIST:
-        print(f"❌ No cogs discovered in {cogs_dir} — the bot will have no commands.")
-    for cog in COGS_LIST:
-        try:
-            await bot.load_extension(cog)
-            print(f"✅ Loaded cog: {cog}")
-        except Exception as e:
-            print(f"❌ Failed loading {cog}: {e}")
-
-    # 3) Sync slash commands globally & to test guild (if TEST_GUILD_ID is set)
+    """Runs before the bot can receive anything. Whatever fails here keeps it offline."""
     try:
-        await bot.tree.set_translator(CommandTranslator())
-        await bot.tree.sync()
-        if config.TEST_GUILD_ID:
-            await bot.tree.sync(guild=discord.Object(id=config.TEST_GUILD_ID))
-        print("✅ Slash commands synced.")
-    except Exception as e:
-        print(f"⚠️ Error syncing slash commands: {e}")
+        bot.pg_pool = await create_db_pool()
+    except checks.Quarantined as e:
+        # Online, to say so. Without a pool and without features there is nothing to leak.
+        print(f"⛔ No database and no features: {e}", flush=True)
+        return
+    # The schema is applied separately: python -m db.migrate
+    async with bot.pg_pool.acquire() as conn:
+        if found := await checks.problems(conn):
+            raise checks.Unsafe("; ".join(found))
+    print("✅ Database checked.", flush=True)
+
+    for cog in COGS:
+        await bot.load_extension(f"cogs.{cog}")
+    await bot.tree.set_translator(CommandTranslator())
+    synced = {c.name for c in await bot.tree.sync()}
+    if config.TEST_GUILD_ID:
+        await bot.tree.sync(guild=discord.Object(id=config.TEST_GUILD_ID))
+    if missing := {c.name for c in bot.tree.get_commands()} - synced:
+        raise RuntimeError(f"Discord did not register {sorted(missing)}")
+    print("✅ Slash commands synced.")
+    print("✅ Startup checks passed, connecting to Discord.", flush=True)
 
 def standing_still():
     """Whatever has to run and doesn't: the connection to Discord, and the background jobs."""

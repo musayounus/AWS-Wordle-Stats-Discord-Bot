@@ -81,7 +81,7 @@ async def check_the_bot_starts_with_every_command(w):
         names = {c.name for c in app.bot.tree.get_commands()}
         assert len(names) == 37 and {"leaderboard", "setup", "delete_my_data"} <= names, names
         assert synced == [None] and app.bot.pg_pool is w.pool
-        assert "Failed loading" not in out.getvalue() and "Slash commands synced" in out.getvalue()
+        assert "Slash commands synced" in out.getvalue() and "Startup checks passed" in out.getvalue()
         assert not any(j.is_running() for j in app.bot.get_cog("ServerCog").jobs), "nothing runs before Discord is there"
     finally:
         for name in list(app.bot.extensions):

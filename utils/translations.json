@@ -2639,6 +2639,14 @@
   "de": "🔥 Deine aktuelle Serie: **{n}** Wordles in Folge.",
   "tr": "🔥 Şu anki serin: üst üste **{n}** Wordle."
  },
+ "🔧 My data is being checked, so I can't do anything right now. Nothing was saved or deleted. Please try again later.": {
+  "ar": "🔧 يجري فحص بياناتي، لذلك لا أستطيع فعل أي شيء الآن. لم يُحفظ أو يُحذف أي شيء. حاول مرة أخرى لاحقًا.",
+  "es": "🔧 Se están comprobando mis datos, así que ahora no puedo hacer nada. No se ha guardado ni borrado nada. Inténtalo más tarde.",
+  "pt": "🔧 Meus dados estão sendo verificados, então não posso fazer nada agora. Nada foi salvo nem apagado. Tente de novo mais tarde.",
+  "fr": "🔧 Mes données sont en cours de vérification, je ne peux donc rien faire pour le moment. Rien n'a été enregistré ni supprimé. Réessaie plus tard.",
+  "de": "🔧 Meine Daten werden gerade geprüft, deshalb kann ich im Moment nichts tun. Es wurde nichts gespeichert oder gelöscht. Versuch es später noch einmal.",
+  "tr": "🔧 Verilerim kontrol ediliyor, bu yüzden şu anda hiçbir şey yapamıyorum. Hiçbir şey kaydedilmedi veya silinmedi. Lütfen daha sonra tekrar dene."
+ },
  "🕛 I can't tell which day this summary is for until I know your timezone. Once an admin sets it with `/setup`, I'll add these results.": {
   "ar": "🕛 لا يمكنني معرفة يوم هذا الملخص قبل معرفة منطقتكم الزمنية. حين يحددها مشرف عبر `/setup` سأضيف هذه النتائج.",
   "es": "🕛 No puedo saber de qué día es este resumen sin conocer vuestra zona horaria. Cuando un admin la indique con `/setup`, añadiré estos resultados.",

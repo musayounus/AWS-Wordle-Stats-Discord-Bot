@@ -2,8 +2,8 @@ import asyncpg
 import config
 from aws.secrets import get_rds_credentials
 from config import RDS_HOST, RDS_DBNAME, RDS_PORT
+from db.checks import Unsafe, guard
 from utils.guild_context import current_guild_id
-
 
 # What PostgreSQL's errors are when it is away or busy for a while, and not that something is
 # wrong. discord.py's loops know about network errors, and nothing about these.
@@ -33,11 +33,19 @@ async def bind_guild(conn):
                        str(current_guild_id() or ""))
 
 
+async def check_connection(conn):
+    """Once for every new connection, so a database that is swapped later is noticed too."""
+    await guard(conn, config.DATABASE_IDENTITY)
+
+
 async def create_db_pool():
     """Create and return the asyncpg connection pool."""
     if getattr(config, "DATABASE_URL", None):
         return await asyncpg.create_pool(
-            config.DATABASE_URL, min_size=1, max_size=10, setup=bind_guild)
+            config.DATABASE_URL, database=RDS_DBNAME, min_size=1, max_size=10,
+            setup=bind_guild, init=check_connection)
+    if not RDS_DBNAME:
+        raise Unsafe("RDS_DBNAME is not set")
     username, _ = get_rds_credentials()
     pool = await asyncpg.create_pool(
         user=username,
@@ -49,6 +57,7 @@ async def create_db_pool():
         min_size=1,
         max_size=10,
         setup=bind_guild,
+        init=check_connection,
         timeout=10,
         # Keep the idle connection open instead of reaping it after 5 minutes.
         # The bot is quiet for long stretches, so the reaper left the pool empty
