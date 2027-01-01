@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs the tests in new containers that can reach nothing else, then removes them.
 #
-#   testing/run.sh              every mandatory check, then the known defects
-#   testing/run.sh -- CMD...    CMD in the same environment, e.g. python test_migrations.py
+#   testing/run.sh              every mandatory check
+#   testing/run.sh -- CMD...    CMD in the same environment, e.g. python known_defects.py
 #
 # Isolation is structural. Each run gets its own Docker network with no route out and no
 # published port, and its own PostgreSQL 17 that lives in memory. The code comes from a Git

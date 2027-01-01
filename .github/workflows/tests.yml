@@ -15,3 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       # The same command as on a developer's computer: new containers, no way out.
       - run: bash testing/run.sh
+      # Fails when a known defect is gone or changes, not because it exists.
+      - name: Known defects, still to be fixed (not passes)
+        if: ${{ !cancelled() }}
+        run: bash testing/run.sh -- python known_defects.py
