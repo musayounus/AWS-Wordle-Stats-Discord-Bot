@@ -207,6 +207,52 @@ async def leaks(conn):
     return found
 
 
+async def inserting(conn, table, server, row):
+    """Try it, undo it, and say "stored" or why not."""
+    await conn.execute("SELECT set_config('app.guild_id', $1, false)", str(server or ""))
+    attempt = conn.transaction()
+    await attempt.start()
+    try:
+        await conn.execute(
+            f"INSERT INTO {table} ({', '.join(row)}) "
+            f"VALUES ({', '.join(f'${i}' for i in range(1, len(row) + 1))})", *row.values())
+        return "stored"
+    except asyncpg.InsufficientPrivilegeError as e:
+        assert "row-level security policy" in str(e), e
+        return "refused by the policy"
+    except asyncpg.NotNullViolationError as e:
+        assert e.column_name == "guild_id", e
+        return "belongs to nobody"
+    finally:
+        await attempt.rollback()
+
+
+async def check_no_table_accepts_a_row_for_another_server(dbs):
+    conn = await legacy(dbs)
+    await migrate(conn, HOME)
+    for table in SCOPED:
+        await conn.execute("SELECT set_config('app.guild_id', $1, false)", str(HOME))
+        if table == "opt_outs":
+            await conn.execute("INSERT INTO opt_outs (user_id) VALUES (4)")
+        row = {k: v for k, v in (await conn.fetch(f"SELECT * FROM {table}"))[0].items() if k != "id"}
+        anonymous = {k: v for k, v in row.items() if k != "guild_id"}
+        # A third server, where the row can't collide with the real one.
+        elsewhere, third = {**row, "guild_id": OTHER}, 222
+        for server, values, expected in (
+            (OTHER, elsewhere, "stored"),               # the row is fine, so what follows is the policy
+            (OTHER, anonymous, "stored"),               # and a server's own id is filled in
+            (HOME, elsewhere, "refused by the policy"),
+            (third, elsewhere, "refused by the policy"),
+            (None, elsewhere, "refused by the policy"),
+        ):
+            got = await inserting(conn, table, server, values)
+            assert got == expected, (table, server, values.get("guild_id"), got)
+        # With no server set and none named, the row has no owner to be filled in.
+        assert await inserting(conn, table, None, anonymous) in (
+            "refused by the policy", "belongs to nobody"), table
+    await conn.close()
+
+
 async def check_no_table_can_be_reached_from_another_server(dbs):
     conn = await legacy(dbs)
     await migrate(conn, HOME)

@@ -123,6 +123,7 @@ test_migrations.py
     check_an_interruption_changes_nothing
     check_upgrading_in_steps_ends_the_same
     check_the_single_server_bot_cannot_write_to_the_new_schema
+    check_no_table_accepts_a_row_for_another_server
     check_no_table_can_be_reached_from_another_server
 test_pool_credentials.py
     test_each_connection_sees_the_rotated_secret
