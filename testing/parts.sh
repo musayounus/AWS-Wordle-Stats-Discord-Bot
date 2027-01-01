@@ -4,10 +4,10 @@
 DATED="test_guild_isolation.py"
 # Tests slow enough to deserve a part of their own.
 ALONE="test_migrations.py test_admin.py test_lifecycle.py"
-# Every other test file, listed by elimination so that a new one can't be forgotten.
-PLAIN=$(ls test_*.py utils/user_resolver.py | grep -vxF "$(tr ' ' '\n' <<<"$DATED $ALONE")")
+# Every other file with mandatory checks. testing/suite.py fails if a test file is not listed.
+PLAIN=$(grep -v '^[ #]' testing/checks.txt | grep -vxF "$(tr ' ' '\n' <<<"$DATED $ALONE")")
 
-part plain python -m testing.suite $PLAIN
+part plain python -m testing.suite --complete $PLAIN
 for test in $ALONE; do part "${test%.py}" python -m testing.suite "$test"; done
 
 # Both sides of each boundary the bot acts on. 11:00 UTC is when three puzzles are open.

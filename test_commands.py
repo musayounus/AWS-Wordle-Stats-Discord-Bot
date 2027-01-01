@@ -42,14 +42,14 @@ def main():
         assert gated == (c.name in ADMIN), f"/{c.name}: admin gate is {gated}"
         assert not (c.default_permissions and c.default_permissions.administrator), c.name
     assert ADMIN <= {c.name for c in cmds}
-    print(f"ok  {len(cmds)} commands, {len(ADMIN)} admin-only")
+    print(f"ok  command rules  ({len(cmds)} commands, {len(ADMIN)} admin-only)")
 
     import cogs.help as h
     embed = discord.Embed(title="x")
     h.add_lines_field(embed, "Commands", h._command_lines(bot.tree, admin=False))
     h.add_lines_field(embed, "Admin", h._command_lines(bot.tree, admin=True))
-    print(f"ok  /help lists are {len(embed)} characters")
     assert len(embed) < 5000, "too close to Discord's 6000-character limit"
+    print(f"ok  /help fits in a message  ({len(embed)} characters)")
 
 
 if __name__ == "__main__":

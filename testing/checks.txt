@@ -1,0 +1,184 @@
+# Every mandatory check, under the file it is in. See testing/suite.py.
+# A new check has to be added here, and one that is removed has to be removed here too.
+test_accounting.py
+    test_all_of_them_passing
+    test_a_check_that_disappeared
+    test_a_skipped_check
+    test_a_file_that_ends_early_without_an_error
+    test_a_file_without_checks
+    test_a_failing_check
+    test_a_check_nobody_listed
+    test_a_test_file_nobody_listed
+test_admin.py
+    check_admin_commands_need_manage_server
+    check_every_command_passes_the_gate_first
+    check_errors_are_explained_without_details
+    check_setting_and_removing_a_score
+    check_numbers_that_cannot_be_right_are_refused
+    check_fails
+    check_crowns
+    check_a_ban_hides_and_an_unban_restores
+    check_voids_can_be_undone
+    check_a_reset_needs_the_same_admin_and_spares_the_rest
+    check_the_import_command
+    check_players_control_their_own_data
+test_awards_fields.py
+    test_a_huge_tie_still_fits_in_a_field
+    test_announcement_labels_are_period_specific
+    test_answer_lookup_falls_back_to_none
+    test_answer_lookup_reads_the_puzzle_of_that_day
+    test_categories_and_order
+    test_champions_are_congratulated
+    test_compact_labels_stay_shorter
+    test_compact_view_matches_the_table
+    test_embed_fields_are_spaced_and_unknown_categories_show
+    test_every_row_is_complete
+    test_messages_respect_embed_caps
+    test_only_sound_puzzles_are_kept
+    test_tally_counts_aces_and_skips_hardest
+    test_the_daily_comparison_adds_up
+    test_tied_winners_are_all_named
+    test_wordle_label
+    test_worldwide_line
+    test_worldwide_line_sits_last_in_the_solve
+test_commands.py
+    command rules
+    /help fits in a message
+test_database_guard.py
+    check_each_warning_sign_is_enough_to_refuse
+    check_this_environment_really_is_closed
+    check_a_refused_server_is_left_alone
+    check_cleanup_removes_only_what_was_made
+    check_a_refusal_never_deletes_what_was_there
+    check_a_failed_creation_deletes_nothing
+test_distribution.py
+    test_the_sample_adds_up
+    test_every_bar_shows_its_own_count
+    test_world_markers_sit_at_their_share
+    test_typical
+    test_missing_rows_are_zero
+    test_world_markers
+    test_only_fails
+test_guild_isolation.py
+    check_no_server_means_no_access
+    check_cannot_write_into_another_server
+    check_home_server_keeps_its_rows_and_settings
+    check_same_player_same_puzzle_two_servers
+    check_simultaneous_servers_do_not_mix
+    check_pasting
+    check_paste_only_server_gets_crowns_and_a_board
+    check_players_are_told_late_results_count
+    check_import
+    check_summaries_started_in_another_time_zone
+    check_a_summary_that_fits_two_days_waits_for_a_timezone
+    check_import_counts_back_to_unclear_days
+    check_two_channels_keep_their_own_streaks
+    check_the_best_result_takes_the_crown
+    check_awards_follow_the_puzzle_not_the_clock
+    check_ties_share_every_award
+    check_the_world_comparison
+    check_the_chart_gets_the_right_numbers
+    check_rivals_and_achievements_stay_in_their_server
+    check_the_daily_post_tells_what_happened
+    check_each_server_speaks_its_own_language
+    check_past_streak_ties_are_credited
+    check_an_open_puzzles_answer_stays_secret
+    check_big_servers_need_no_query_per_player
+    check_deleting_a_player
+    check_deleting_and_purging_servers
+    check_formats_and_days
+test_heartbeat_signal.py
+    test_failure_branch_never_emits_the_signal
+    test_success_path_still_emits_the_signal
+    test_the_database_is_queried
+test_help_fields.py
+    test_empty_list_adds_nothing
+    test_footer_is_kept
+    test_long_list_splits_and_every_field_fits
+    test_short_list_is_one_field
+test_i18n.py
+    test_nothing_is_missing_or_left_over
+    test_translations_fit_where_they_go
+    test_menus_reach_discord_in_every_language
+    test_help_fits_in_every_language
+    test_choosing_a_language
+test_lifecycle.py
+    check_the_bot_starts_with_every_command
+    check_the_heartbeat_follows_the_database
+    check_joining_for_the_first_time
+    check_leaving_and_coming_back
+    check_changes_while_offline_are_noticed
+    check_a_server_is_purged_after_thirty_days
+    check_one_servers_failure_stops_no_other
+    check_setup
+    check_shares_from_the_app
+    check_messages_that_must_be_ignored
+    check_edits
+    check_testing_mode_only_lets_admins_in
+    check_a_channel_it_cannot_post_in_loses_no_scores
+test_migrations.py
+    check_a_fresh_install
+    check_an_upgrade_keeps_every_row
+    check_rows_without_a_home_stop_it
+    check_an_interruption_changes_nothing
+    check_upgrading_in_steps_ends_the_same
+    check_the_single_server_bot_cannot_write_to_the_new_schema
+    check_no_table_can_be_reached_from_another_server
+test_pool_credentials.py
+    test_each_connection_sees_the_rotated_secret
+    test_password_is_a_callable_not_a_string
+test_seasons.py
+    test_column_is_honoured
+    test_combined_era_drops_the_era_predicate
+    test_combined_era_skips_the_season_window
+    test_current_season_window
+    test_explicit_quarter
+    test_explicit_year_month_beats_season
+    test_gate_before_cutover
+    test_legacy_era_skips_the_season_window
+    test_quarter_arithmetic
+    test_season_all_shows_whole_era
+    test_season_for_wordle_gates_on_the_cutover
+    test_season_of_wordle
+    test_snapshot_comparable_against_the_passed_season
+    test_summary_window_uses_the_summarys_season_not_today
+test_story.py
+    test_a_crown_run_ends
+    test_a_crown_run_goes_on
+    test_the_lead_changes
+    test_an_upset_and_a_drought
+    test_the_whole_group
+    test_counting_and_runs
+    test_single_results
+    test_crowns_and_the_world
+    test_the_table_is_sound
+test_timezones.py
+    check_a_puzzle_is_open_from_the_first_midnight_to_the_last
+    check_two_or_three_puzzles_are_open_at_once
+    check_results_from_ahead_of_the_server_count
+    check_a_streak_lasts_until_the_missed_puzzle_is_over
+    check_a_summary_is_dated_by_the_servers_clock
+    check_without_a_clock_only_certain_days_are_used
+utils/user_resolver.py
+    '@ECLIPSE'
+    '<@123456789012345678>'
+    '<@111111111111111111> @player195'
+    '@alice, @bob_smith'
+    '@alice.'
+    '@alice.eats'
+    ''
+    '👑 @alice'
+    '<@&99999999999999999>'
+    '@Bigfoot @Jo'
+    '@Lucky Duck'
+    '@ECLIPSE @Starling'
+    '@Lucky Duck @ECLIPSE'
+    '👑 2/6: @Bigfoot @Jo'
+    '3/6: @Lucky Duck @ECLIPSE'
+    'X/6: @Moonfish'
+    '<@111111111111111111> @Lucky Duck'
+    '@J\\.R II'
+    '4/6: @J\\.R II'
+    '@foo\\_bar'
+    '@a\\.b\\.c'
+    '3/6: @J\\.R II @ECLIPSE'
