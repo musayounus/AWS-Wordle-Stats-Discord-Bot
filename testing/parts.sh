@@ -3,7 +3,7 @@
 # Tests that need a database, and depend on what day it is.
 DATED="test_guild_isolation.py"
 # Tests slow enough to deserve a part of their own.
-ALONE="test_migrations.py"
+ALONE="test_migrations.py test_admin.py test_lifecycle.py"
 # Every other test file, listed by elimination so that a new one can't be forgotten.
 PLAIN=$(ls test_*.py utils/user_resolver.py | grep -vxF "$(tr ' ' '\n' <<<"$DATED $ALONE")")
 
