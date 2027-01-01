@@ -18,6 +18,7 @@ import asyncpg
 import config
 from cogs.achievements import AchievementsCog
 from cogs.admin import import_history
+from cogs import distribution
 from cogs.distribution import DistributionCog
 from cogs.events import EventsCog
 from cogs.help import HelpCog
@@ -593,6 +594,49 @@ async def check_the_world_comparison(w):
             assert "🌍" not in str(reply.to_dict()), reply.to_dict()
     finally:
         worldwide.download, worldwide._last_try = real, None
+
+
+async def check_the_chart_gets_the_right_numbers(w):
+    """What /distribution hands to the renderer, against results counted by hand."""
+    g, n = Guild(2450), TODAY - 20
+    banned, voided = 901, 902
+    s = await gc.get_settings(w.pool, g.id)
+    with gc.using(s):
+        async with w.pool.acquire() as c:
+            await worldwide.refresh(c)      # an earlier check emptied our copy
+            await c.executemany(
+                "INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES ($1, 'p', $2, $3, $4)",
+                [(uid, n + k, wordle_date_for_number(n + k), result) for uid, results in {
+                    SAM: [3, 4, 4, None], ALEX: [4, 2, 6], banned: [1], voided: [1, 5]}.items()
+                 for k, result in enumerate(results)])
+            await c.execute("INSERT INTO banned_users (user_id, username) VALUES ($1, 'p')", banned)
+            await c.execute("INSERT INTO voided_user_wordles (user_id, wordle_number) VALUES ($1, $2)", voided, n)
+    given, real = [], distribution.render_distribution
+
+    def render(counts, title, subtitle=None, world=None, *_):
+        given.append((counts, subtitle, world))
+        return b"png"
+
+    async def chart(**options):
+        i = Interaction(g.id)
+        with gc.using(s):
+            await DistributionCog.distribution.callback(
+                DistributionCog(w.bot), i, season=types.SimpleNamespace(value="all"), **options)
+        return given.pop(), i.replies[0].description
+
+    distribution.render_distribution = render
+    try:
+        (counts, label, world), text = await chart()
+        assert counts == {2: 1, 3: 1, 4: 3, 5: 1, 6: 1, None: 1}, counts
+        # 2 + 3 + 3*4 + 5 + 6 + 7 for the fail, over eight games
+        assert label == "8 games · avg 4.38 · 3 players" and label in text, label
+        assert "1: 0 · 2: 1 · 3: 1 · 4: 3 · 5: 1 · 6: 1 · X: 1" in text, text
+        assert {k: round(v, 2) for k, v in world.items()} == {
+            1: 0, 2: 0.05, 3: 0.15, 4: 0.3, 5: 0.25, 6: 0.15, None: 0.1}, world
+        (counts, label, _), _ = await chart(user=user(SAM, "Sam"))
+        assert counts == {3: 1, 4: 2, None: 1} and label == "4 games · avg 4.50", (counts, label)
+    finally:
+        distribution.render_distribution = real
 
 
 async def check_rivals_and_achievements_stay_in_their_server(w):
