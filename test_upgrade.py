@@ -160,7 +160,8 @@ async def check_the_first_and_the_next_upgrade(m):
     assert len(list((m.root / "backups").glob("*.changes"))) == 1
     shutil.rmtree(m.root / "backups")
     (m.root / "backups").mkdir()
-    status, out = m.upgrade("origin/main", HOME, approval, python=sys.executable, OLD_SERVICE=OLD)
+    # What whoever starts it has in their own settings says nothing about the database.
+    status, out = m.upgrade("origin/main", HOME, approval, python=sys.executable, OLD_SERVICE=OLD, CROWNLE_REVISION="mine")
     assert status == 0 and "== done" in out, out
     assert m.calls(clear=True) == [f"stop {OLD}", "start crownle.service"] and m.running()
     assert await m.everything(source) == before, "the old bot can start again at any time"
@@ -173,16 +174,21 @@ async def check_the_first_and_the_next_upgrade(m):
     version = subprocess.run([first / "venv/bin/python", "-c", "import discord, sys; print(discord.__file__)"],
                              capture_output=True, text=True, env={"PATH": os.environ["PATH"]}).stdout
     assert str(first) in version, version
-    dump = next((m.root / "backups").glob("*.dump"))
-    manifest = json.loads(dump.with_suffix(".json").read_text())
-    assert manifest["identity"] == identity and manifest["revision"] == settings["CROWNLE_REVISION"]
+    def newest():
+        return json.loads(max((m.root / "backups").glob("*.json")).read_text())
+
+    one = settings["CROWNLE_REVISION"]
+    manifest = newest()
+    assert manifest["identity"] == identity and manifest["migrations"] == [], "the single-server database"
+    assert (manifest["revision"], manifest["tool_revision"]) == (None, one), "nobody said which version had stored it"
 
     # From then on the nightly backup follows the bot, through the same file.
     nightly = subprocess.run([sys.executable, "-m", "db.backup", str(m.root / "backups")],
                              env={**os.environ, **settings}, capture_output=True, text=True)
     assert nightly.returncode == 0 and "Backup complete" in nightly.stdout, nightly
-    newest = max((m.root / "backups").glob("*.json"))
-    assert json.loads(newest.read_text())["identity"] == settings["DATABASE_IDENTITY"]
+    manifest = newest()
+    assert manifest["identity"] == settings["DATABASE_IDENTITY"]
+    assert manifest["revision"] == manifest["tool_revision"] == one
     wrong = subprocess.run([sys.executable, "-m", "db.backup", str(m.root / "backups")], capture_output=True, text=True,
                            env={**os.environ, **settings, "RDS_DBNAME": source})
     assert wrong.returncode and "but this database is" in wrong.stderr, "not the one the bot left behind"
@@ -193,6 +199,9 @@ async def check_the_first_and_the_next_upgrade(m):
     assert m.calls() == ["stop crownle.service", "start crownle.service"]
     assert m.current() != first and (m.current() / "utils/new_thing.py").exists() and m.files(first) == kept
     assert m.in_use()["CROWNLE_REVISION"] == sha and m.in_use()["RDS_DBNAME"] != settings["RDS_DBNAME"]
+    manifest = newest()
+    assert manifest["identity"] == settings["DATABASE_IDENTITY"]
+    assert (manifest["revision"], manifest["tool_revision"]) == (one, sha), "the old version's data, saved by the new one"
 
 
 async def settled(m):

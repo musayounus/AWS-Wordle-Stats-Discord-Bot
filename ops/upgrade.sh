@@ -30,7 +30,9 @@ sudo -n true
 free_mb=$(df --output=avail -m "$ROOT" | tail -1)
 [ "$free_mb" -gt 1000 ] || { echo "only ${free_mb} MB free"; exit 1; }
 old=$(readlink "$ROOT/current" || true)
-# RDS_DBNAME and DATABASE_IDENTITY of the database in use.
+# RDS_DBNAME and DATABASE_IDENTITY of the database in use, and CROWNLE_REVISION of the version
+# that uses it. Nobody has to know that one the first time.
+unset RDS_DBNAME DATABASE_IDENTITY CROWNLE_REVISION
 source "${old:-$ROOT}/release.env"
 : "${RDS_DBNAME:?}" "${DATABASE_IDENTITY:?}"
 
@@ -69,7 +71,7 @@ git archive "$sha" | tar -x -C "$new"
 
 as_postgres() {
     (cd "$new" && sudo -n -u postgres env RDS_DBNAME="$RDS_DBNAME" DATABASE_IDENTITY="$DATABASE_IDENTITY" \
-        CROWNLE_BACKUPS="$BACKUPS" CROWNLE_REVISION="$sha" "$new/venv/bin/python" -m "$@")
+        CROWNLE_BACKUPS="$BACKUPS" CROWNLE_REVISION="${CROWNLE_REVISION:-}" CROWNLE_TOOL_REVISION="$sha" "$new/venv/bin/python" -m "$@")
 }
 
 point_to() {        # in one step: there is always a whole version behind `current`

@@ -132,8 +132,11 @@ async def back_up(folder, name, identity):
     finally:
         await conn.close()
     run("pg_restore", "-f", os.devnull, unfinished)        # it can be read to the end
+    revision = os.environ.get("CROWNLE_REVISION") or None
     manifest |= {"format": 1, "created": made.isoformat(), "identity": identity,
-                 "revision": os.environ.get("CROWNLE_REVISION"), "pg_dump": run("pg_dump", "--version").strip(),
+                 # The version that stored the data, None if nobody knows, and the one of this tool.
+                 "revision": revision, "tool_revision": os.environ.get("CROWNLE_TOOL_REVISION") or revision,
+                 "pg_dump": run("pg_dump", "--version").strip(),
                  "size": unfinished.stat().st_size, "sha256": sha256(unfinished)}
     sync(unfinished)
     with open(os.open(listing, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w", encoding="utf-8") as f:

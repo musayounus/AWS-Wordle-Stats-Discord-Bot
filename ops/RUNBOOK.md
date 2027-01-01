@@ -101,9 +101,15 @@ programs may use it. Nothing here deletes, renames or swaps it.
 ## Backups
 
 Every night at 03:30 UTC, and before every upgrade. Each is two files: the dump, and a manifest
-with the database's identity, time, commit, migrations, size and SHA-256 of the dump, the number of
+with the database's identity, time, migrations, size and SHA-256 of the dump, the number of
 rows and a SHA-256 per table, the sequences, the owners and the complete schema. Dump and manifest
 are made from the same snapshot, while the bot goes on.
+
+It names two commits. `revision` is the version that was using the database, from its `release.env`.
+`tool_revision` is the version whose tool made the backup: the new one, in the backup before an upgrade.
+In the backup before the first upgrade `revision` is `null`, unless somebody who knows it has added
+`CROWNLE_REVISION=<commit>` to `/opt/crownle/release.env`. `migrations` is empty then, which says
+that it is the single-server schema.
 
 A backup stops with an error if the database is not the one in `release.env`, or is in quarantine.
 Tables that aren't Crownle's are in the dump too, and are listed as a warning. Settings and
