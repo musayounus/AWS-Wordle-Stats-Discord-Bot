@@ -18,11 +18,13 @@ export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 
 PARALLEL=${PARALLEL:-4}
+# Exactly the image that was tested. Python's is in testing/Dockerfile.
+POSTGRES=postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
 RUN=crownle-test-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
 LOGS=$(mktemp -d)
 
 # The tracked files as they are in the working copy, without touching the real index.
-CODE=(bot.py config.py requirements.txt aws cogs db ops testing utils known_defects.py ':(glob)test_*.py')
+CODE=(bot.py config.py requirements.in requirements.txt aws cogs db ops testing utils known_defects.py ':(glob)test_*.py')
 index=$(git rev-parse --absolute-git-dir)/$RUN.index
 cp "$(git rev-parse --git-path index)" "$index"
 TREE=$(GIT_INDEX_FILE=$index git -c core.safecrlf=false add -u && GIT_INDEX_FILE=$index git write-tree)
@@ -57,7 +59,7 @@ isolated() {
     docker run -d --name "$name-db" --label "run=$RUN" --network "$name" --network-alias db \
         --tmpfs /var/lib/postgresql/data --tmpfs /small:size=24m,uid=999,gid=999,mode=700 \
         -e POSTGRES_PASSWORD=synthetic \
-        postgres:17 -c "crownle.test_run=$token" -c crownle.rehearsal=on -c fsync=off >/dev/null || return 1
+        "$POSTGRES" -c "crownle.test_run=$token" -c crownle.rehearsal=on -c fsync=off >/dev/null || return 1
     for _ in $(seq 120); do
         docker exec "$name-db" pg_isready -q -h 127.0.0.1 -U postgres && break
         sleep 0.25

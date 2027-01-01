@@ -1,4 +1,6 @@
-# Scripts run inside Linux containers, where Windows line endings break them.
+# These run or are read inside Linux, where Windows line endings break them.
 testing/*.sh text eol=lf
 testing/Dockerfile text eol=lf
 testing/checks.txt text eol=lf
+ops/* text eol=lf
+requirements.* text eol=lf

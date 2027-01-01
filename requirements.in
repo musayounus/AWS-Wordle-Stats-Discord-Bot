@@ -1,0 +1,10 @@
+# What Crownle uses directly. requirements.txt is made from this, with every package those
+# need in turn, each at one exact version and with its hashes:
+#
+#   uv pip compile --universal --generate-hashes --python-version 3.12 requirements.in -o requirements.txt
+discord.py
+asyncpg
+matplotlib
+boto3
+python-dotenv
+tzdata

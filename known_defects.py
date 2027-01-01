@@ -654,25 +654,6 @@ async def _(w):
 
 # ── starting and staying up ───────────────────────────────────────────────────
 
-@defect("24", "No direct dependency has a fixed version",
-        should=[], today=["discord.py", "asyncpg", "matplotlib", "boto3", "python-dotenv", "tzdata"])
-async def _(_w):
-    return [line for line in open("requirements.txt", encoding="utf-8").read().split() if "==" not in line]
-
-
-@defect("24", "The packages those depend on are recorded nowhere, so fixing the direct ones is not enough",
-        should="every installed package is recorded", today="some are recorded nowhere")
-async def _(_w):
-    def plain(name):
-        return re.sub(r"[-_.]+", "-", name).lower()
-
-    recorded = {plain(re.split(r"[=<>~\[ ;]", line)[0])
-                for line in open("requirements.txt", encoding="utf-8").read().splitlines()}
-    installed = {plain(d.metadata["Name"]) for d in importlib.metadata.distributions()} - {"pip", "setuptools", "wheel"}
-    print(f"    {len(installed - recorded)} of {len(installed)} installed packages")
-    return "some are recorded nowhere" if installed - recorded else "every installed package is recorded"
-
-
 async def main():
     surprises = 0
     async with World() as w:

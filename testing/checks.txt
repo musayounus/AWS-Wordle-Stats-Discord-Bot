@@ -52,6 +52,11 @@ test_database_guard.py
     check_cleanup_removes_only_what_was_made
     check_a_refusal_never_deletes_what_was_there
     check_a_failed_creation_deletes_nothing
+test_dependencies.py
+    test_every_package_has_one_version_and_its_hashes
+    test_everything_used_directly_is_recorded
+    test_exactly_the_recorded_packages_are_installed
+    test_the_images_are_fixed_too
 test_distribution.py
     test_the_sample_adds_up
     test_every_bar_shows_its_own_count

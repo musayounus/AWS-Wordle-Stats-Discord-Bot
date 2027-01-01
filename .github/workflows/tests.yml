@@ -19,6 +19,9 @@ jobs:
       - name: Proof of the isolation
         if: ${{ !cancelled() }}
         run: bash testing/check_isolation.sh
+      - name: Two clean installs of the recorded packages
+        if: ${{ !cancelled() }}
+        run: bash testing/check_dependencies.sh
       # Fails when a known defect is gone or changes, not because it exists.
       - name: Known defects, still to be fixed (not passes)
         if: ${{ !cancelled() }}
