@@ -47,6 +47,7 @@ test_commands.py
 test_database_guard.py
     check_each_warning_sign_is_enough_to_refuse
     check_this_environment_really_is_closed
+    check_any_other_connection_fails_the_process
     check_a_refused_server_is_left_alone
     check_cleanup_removes_only_what_was_made
     check_a_refusal_never_deletes_what_was_there

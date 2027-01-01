@@ -7,6 +7,8 @@ import contextlib
 import os
 import pathlib
 import secrets
+import subprocess
+import sys
 
 import asyncpg
 
@@ -85,6 +87,25 @@ async def names(conn):
 
 def unique():
     return f"bystander_{secrets.token_hex(4)}"
+
+
+async def check_any_other_connection_fails_the_process():
+    """Even when the code that tried swallows the refusal, as the bot does."""
+    def run(code):
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+        return done.returncode, done.stderr
+
+    assert run("print(1)")[0] == 0
+    assert run("import asyncio, asyncpg, os\n"
+               "async def main(): await (await asyncpg.connect(os.environ['TEST_ADMIN_DSN'])).close()\n"
+               "asyncio.run(main())")[0] == 0
+    for code in ("import asyncio\nfrom utils.awards import fetch_answer\n"
+                 "assert asyncio.run(fetch_answer(1888)) is None",
+                 "import asyncio, asyncpg, os\nfrom utils.worldwide import refresh\n"
+                 "assert asyncio.run(refresh(None)) == 0",
+                 "import socket\ntry: socket.create_connection(('10.1.2.3', 5432), 1)\nexcept OSError: pass"):
+        status, error = run(code)
+        assert status == 70 and "UNEXPECTED NETWORK USE" in error, (code, status, error)
 
 
 async def check_a_refused_server_is_left_alone():
