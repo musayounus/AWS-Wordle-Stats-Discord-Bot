@@ -202,6 +202,7 @@ async def check_a_version_that_cannot_be_built_never_stops_the_bot(m):
     real = (m.git / "requirements.txt").read_text()
     for file, text, options, why in (
         ("requirements.txt", re.sub("sha256:[0-9a-f]{64}", "sha256:" + "0" * 64, real), {"python": sys.executable}, "HASH"),
+        ("requirements.txt", "asyncpg==0.32.0\n", {"python": sys.executable}, "hashes are required"),
         ("bot.py", "def broken(:\n", {}, "SyntaxError"),
     ):
         sha = m.commit(file, text)

@@ -145,6 +145,8 @@ async def check_every_hole_in_the_row_policies_is_found(dbs):
             assert any(t in p for p in await checks.problems(admin)), hole
             if seen_by_writing:
                 assert any(t in p for p in await checks.canary(admin)), f"the trial rows didn't notice: {hole}"
+            if "WITH CHECK" in hole:
+                assert await checks.canary(admin) == [f"{t}: one server can store rows for another"]
             await change.rollback()
     for hole, why in (
         ("ALTER TABLE scores RENAME TO results", "table scores is missing"),

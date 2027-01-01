@@ -121,6 +121,8 @@ async def canary(conn, tables=GUILD_TABLES):
                                 or await conn.execute(f"DELETE FROM {table}") != "DELETE 0"):
                             found.append(f"{table}: one server can reach another's rows")
                             break
+                    await server("-1")
+                    await conn.execute(f"DELETE FROM {table}")      # out of the way of the next one
             except asyncpg.PostgresError as e:
                 found.append(f"{table}: {e}")
                 continue
@@ -132,8 +134,6 @@ async def canary(conn, tables=GUILD_TABLES):
                 found.append(f"{table}: one server can store rows for another")
             except asyncpg.InsufficientPrivilegeError:
                 pass
-            except asyncpg.PostgresError as e:              # it got past the policy
-                found.append(f"{table}: one server's row for another was not refused, but {e}")
     finally:
         await attempt.rollback()
     return found
