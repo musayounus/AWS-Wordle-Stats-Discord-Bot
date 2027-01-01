@@ -207,12 +207,26 @@ async def on_settled_in():
 async def on_error(event_method, *args, **kwargs):
     print(f"❌ Unhandled error in {event_method}:\n{traceback.format_exc()}")
 
-if __name__ == "__main__":
-    lock = single_instance.take()
+# For systemd: starting again won't help, someone has to look. See ops/crownle.service.
+NEEDS_ATTENTION = 78
+
+
+def main():
+    """Run until stopped. Returns the exit status, 0 only when somebody asked it to stop."""
+    lock = single_instance.take()       # held until this returns
     if lock is None:
         print("⛔ Another bot is already running on this account.", flush=True)
-        sys.exit(1)
+        return 1
     try:
         bot.run(config.TOKEN)
+    except checks.Unsafe as e:
+        print(f"⛔ Not starting: {e}", flush=True)
+        return NEEDS_ATTENTION
     except Exception as e:
-        print(f"❌ Error starting bot: {e}")
+        print(f"❌ The bot has stopped: {e}\n{traceback.format_exc()}", flush=True)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

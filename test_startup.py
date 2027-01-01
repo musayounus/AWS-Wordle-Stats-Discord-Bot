@@ -10,6 +10,7 @@ import io
 import os
 import pathlib
 import sys
+import tempfile
 import types
 from urllib.parse import urlsplit
 
@@ -270,6 +271,64 @@ async def check_a_swap_under_a_running_bot_is_noticed(dbs):
             raise AssertionError("never got as far as a new connection")
     await hub.close()
     await stop()
+
+
+RUN = """
+import os, runpy, sys
+import discord
+async def static_login(self, token):
+    self.token = token
+    return {"id": "1", "username": "Crownle", "discriminator": "0", "avatar": None}
+discord.http.HTTPClient.static_login = static_login
+async def application_info(self):
+    return {"id": "1", "name": "", "description": "", "icon": None, "flags": 0, "bot_public": False,
+            "bot_require_code_grant": False, "verify_key": "", "summary": "",
+            "owner": {"id": "1", "username": "x", "discriminator": "0", "avatar": None}}
+discord.http.HTTPClient.application_info = application_info
+async def sync(self, guild=None):
+    return self.get_commands()
+discord.app_commands.CommandTree.sync = sync
+async def connect(self, *, reconnect=True):
+    print("CONNECTED", flush=True)
+    exec(os.environ["THEN"])
+discord.Client.connect = connect
+runpy.run_path("bot.py", run_name="__main__")
+"""
+
+
+async def run_bot(url, identity, then="", token="synthetic", home=None):
+    """The whole program in a process of its own, as systemd starts it. (status, output)"""
+    env = {k: os.environ[k] for k in ("PATH", "PYTHONPATH", "TEST_ADMIN_DSN")}
+    env |= {"DATABASE_URL": url, "DATABASE_IDENTITY": identity, "THEN": then or "pass"}
+    if token:
+        env["DISCORD_BOT_TOKEN"] = token
+    env["HOME"] = home or tempfile.mkdtemp()    # where the lock is
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", RUN, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    out = (await asyncio.wait_for(process.communicate(), 60))[0].decode()
+    return process.returncode, out
+
+
+async def check_the_exit_status_tells_systemd_what_to_do(dbs):
+    url, identity, admin = await ready_database(dbs)
+    nowhere = url.replace("@db:", "@db:1")      # a port nobody listens on
+    cases = {
+        "asked to stop": (0, "CONNECTED", run_bot(url, identity, "raise KeyboardInterrupt")),
+        "wrong database": (78, "Not starting", run_bot(url, "1/2")),
+        "no token": (1, "has stopped", run_bot(url, identity, token=None)),
+        "no database server": (1, "has stopped", run_bot(nowhere, identity)),
+        "Discord refuses": (1, "has stopped", run_bot(url, identity, "raise discord.PrivilegedIntentsRequired(None)")),
+        "a crash later": (1, "has stopped", run_bot(url, identity, "raise RuntimeError('crash')")),
+    }
+    for (name, (status, words, _)), (got, out) in zip(cases.items(), await asyncio.gather(*(c[2] for c in cases.values()))):
+        assert got == status and words in out, (name, got, out[-900:])
+        assert ("CONNECTED" in out) == (name in ("asked to stop", "Discord refuses", "a crash later")), name
+    # Two at the same moment for one account: one runs, the other leaves before it touches anything.
+    home = tempfile.mkdtemp()
+    both = sorted(await asyncio.gather(*(run_bot(url, identity, "__import__('time').sleep(4)", home=home) for _ in "ab")))
+    assert [b[0] for b in both] == [0, 1] and "CONNECTED" in both[0][1], both
+    assert both[1][1].strip() == "⛔ Another bot is already running on this account.", both[1][1]
+    await admin.close()
 
 
 async def main(*only):

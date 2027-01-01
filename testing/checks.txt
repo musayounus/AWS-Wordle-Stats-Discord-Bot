@@ -177,6 +177,7 @@ test_startup.py
     check_a_missing_feature_or_command_keeps_it_offline
     check_a_quarantined_bot_answers_without_data
     check_a_swap_under_a_running_bot_is_noticed
+    check_the_exit_status_tells_systemd_what_to_do
 test_story.py
     test_a_crown_run_ends
     test_a_crown_run_goes_on

@@ -673,15 +673,6 @@ async def _(_w):
     return "some are recorded nowhere" if installed - recorded else "every installed package is recorded"
 
 
-@defect("CC-08", "A bot that cannot start reports success to the system that should restart it",
-        should="an error status", today=0)
-async def _(_w):
-    env = {k: os.environ[k] for k in ("PATH", "PYTHONPATH")}        # no token: nothing to log in with
-    done = subprocess.run([sys.executable, "bot.py"], env=env, capture_output=True, text=True, timeout=30)
-    assert "Error starting bot" in done.stdout, done
-    return done.returncode or 0
-
-
 async def main():
     surprises = 0
     async with World() as w:
