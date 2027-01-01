@@ -4,13 +4,17 @@ Run: testing/run.sh -- python known_defects.py
 
 Every entry states what should happen, and exactly what happens instead. The run fails when
 one no longer goes wrong, so its fix has to turn it into an ordinary test, and when one goes
-wrong in a new way. The numbers are the findings of the review.
+wrong in a new way. The numbers are the rows of the acceptance register. A number that comes
+back is another case of the same finding, not another finding.
 """
 import asyncio
 import contextlib
 import datetime
+import importlib.metadata
 import io
+import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,18 +25,22 @@ from urllib.parse import urlsplit
 
 import asyncpg
 import discord
+from discord.ext import tasks
 
 import bot as app
 from cogs import server as server_module
 from cogs.admin import AdminCog, import_history
+from cogs.banned_users import BannedUsersCog
 from cogs.monthly_winners import MonthlyWinnersCog
 from cogs.privacy import PrivacyCog
 from cogs.server import ServerCog, purge_departed_guilds
+from db.migrate import migrate
 from test_admin import Server, choice
 from test_distribution import SAMPLE, drawn
 from test_guild_isolation import (
-    ALEX, KIM, NOW, SAM, TODAY, UTC, Channel, Guild, Message, World, kind, summary, user,
+    ALEX, KIM, NOW, SAM, TODAY, UTC, Channel, Guild, Message, World, deliver, kind, summary, user,
 )
+from test_migrations import HOME, legacy, structure
 from testing import doubles
 from testing.database import temporary
 from utils import awards, parsing, worldwide
@@ -116,7 +124,19 @@ def swapped(owner, **names):
             setattr(owner, n, value)
 
 
-async def start(pool, broken=None):
+async def a_quarter_of_play(s, g, ch, days):
+    """`days` days on record at the end of Q1, and the last summary once it is over everywhere."""
+    await gc.update_settings(s.w.pool, s.gid, timezone="America/New_York")
+    for back in range(1, days):
+        for who, attempts in ((sam, 3), (alex, 4)):
+            await give(s, who, MARCH_31 - back, attempts)
+    at = datetime.datetime(2027, 4, 1, 12, 30, tzinfo=UTC)      # it closed at 12:00
+    await deliver(s.w, summary(
+        g, ch, [f"👑 3/6: <@{SAM}>", f"4/6: <@{ALEX}>"], at=at, started=at - datetime.timedelta(hours=10)))
+    assert await s.score(sam, MARCH_31) == 3
+
+
+async def start(pool, broken=None, sync_error=None):
     """Run the real setup_hook, without Discord. True if the bot would go on to connect."""
     async def load(name):
         if name == broken:
@@ -126,7 +146,8 @@ async def start(pool, broken=None):
         return pool
 
     async def sync(guild=None):
-        pass
+        if sync_error:
+            raise sync_error
 
     with swapped(app, create_db_pool=create), swapped(app.bot, load_extension=load), \
             swapped(app.bot.tree, sync=sync):
@@ -175,62 +196,85 @@ async def _(w):
     return await s.score(sam, Y)
 
 
-@defect("03", "A failed restore from a damaged backup still changes the database",
-        should="unchanged after every cut", today="changed after some cuts")
+@defect("03", "A restore that fails can leave the database empty or half full",
+        should={"empty file": "unchanged", "cut at 10%": "unchanged", "cut at 20%": "unchanged",
+                "cut at 50%": "unchanged", "reading stops between two tables": "unchanged"},
+        today={"empty file": "0 rows left", "cut at 10%": "0 rows left", "cut at 20%": "0 rows left",
+               "cut at 50%": "unchanged", "reading stops between two tables": "1716 rows left"})
 async def _(w):
-    """The restore() of ops/upgrade.sh itself, with `sudo` reduced to running the command."""
+    """The restore() of ops/upgrade.sh itself, with `sudo` reduced to running the command.
+
+    Everything goes through one transaction, and that ends with COMMIT when the input ends.
+    Only a cut that leaves a broken row behind, as in the middle of the file, is noticed.
+    """
     script = open("ops/upgrade.sh", encoding="utf-8").read()
     body = script[script.index("restore() {"):script.index("\nrollback() {")]
     admin = os.environ["TEST_ADMIN_DSN"]
-    u, changed, cuts = urlsplit(admin), 0, (0.35, 0.5, 0.65, 0.8, 0.9, 0.97)
+    u = urlsplit(admin)
     env = {"PATH": os.environ["PATH"], "PGHOST": u.hostname, "PGUSER": u.username,
            "PGPASSWORD": u.password}
 
-    def shell(text, **kwargs):
+    def shell(text):
         return subprocess.run(
             ["bash", "-c", "set -euo pipefail\nsudo() { shift 2; \"$@\"; }\n" + text],
-            env=env, capture_output=True, timeout=30, **kwargs)
+            env=env, capture_output=True, timeout=30)
 
-    async with asyncpg.create_pool(admin, min_size=1, max_size=1) as conn, \
-            temporary(conn, "ROLE", "wordleadmin"):      # the name that script expects
-        async def contents(name):
+    async def everything(name):
+        """Each row of each table, the sequences, and the schema with its row policies."""
+        c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
+        try:
+            tables = [r[0] for r in await c.fetch(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
+            return {
+                "rows": {t: sorted(r[0] for r in await c.fetch(f'SELECT t::text FROM "{t}" t')) for t in tables},
+                "sequences": sorted(map(str, await c.fetch(
+                    "SELECT sequencename::text, last_value FROM pg_sequences WHERE schemaname = 'public'"))),
+                **dict(zip(("columns", "constraints", "indexes", "policies", "row security"), await structure(c))),
+            }
+        finally:
+            await c.close()
+
+    # A migrated database with a row in every table, and enough scores to cut through.
+    conn = await legacy(w.dbs)
+    await conn.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
+                       "SELECT 9, md5(n::text), n, DATE '2021-06-19' + n, 4 FROM generate_series(1, 1700) n")
+    await migrate(conn, HOME)
+    await conn.close()
+    name, found = w.dbs.made[-1], {}
+    before = await everything(name)
+    async with asyncpg.create_pool(admin, min_size=1, max_size=1) as owner, \
+            temporary(owner, "ROLE", "wordleadmin"):      # the name that script expects
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                whole = f"{folder}/whole"
+                made = shell(f"pg_dump -Fc --no-acl {name} > {whole}")
+                assert made.returncode == 0, made.stderr
+                # The function works with a good backup, so a difference below is the damage.
+                done = shell(f"DB={name}\n{body}\nrestore {whole}")
+                assert done.returncode == 0 and await everything(name) == before, done.stderr
+                data = open(whole, "rb").read()
+                stops = ("sudo() { shift 2; if [ $1 = pg_restore ]; then "
+                         "\"$@\" | sed '/^COPY public.summary_log /,$d'; return 1; else \"$@\"; fi; }\n")
+                for label, size, setup in (
+                    ("empty file", 0, ""), ("cut at 10%", 0.1, ""), ("cut at 20%", 0.2, ""),
+                    ("cut at 50%", 0.5, ""), ("reading stops between two tables", 1, stops),
+                ):
+                    with open(f"{folder}/part", "wb") as f:
+                        f.write(data[:int(len(data) * size)])
+                    failed = shell(f"{setup}DB={name}\n{body}\nrestore {folder}/part")
+                    assert failed.returncode != 0, label
+                    after = await everything(name)
+                    parts = [part for part in before if after[part] != before[part]]
+                    found[label] = f"{sum(map(len, after['rows'].values()))} rows left" if parts else "unchanged"
+                    print(f"    {label}: " + (", ".join(parts) + " differ" if parts else "identical"))
+                    if parts:
+                        assert shell(f"DB={name}\n{body}\nrestore {whole}").returncode == 0
+                        assert await everything(name) == before
+        finally:
             c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
-            try:
-                tables = [r[0] for r in await c.fetch(
-                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")]
-                return {t: await c.fetchval(f'SELECT COUNT(*) FROM "{t}"') for t in tables}
-            finally:
-                await c.close()
-
-        await w.dbs.create()
-        name = w.dbs.made[-1]
-        c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
-        for t in "abcdefgh":
-            await c.execute(f"CREATE TABLE {t} AS SELECT n, md5(n::text) AS text "
-                            "FROM generate_series(1, 2000) n")
-        await c.close()
-        before = await contents(name)
-        with tempfile.TemporaryDirectory() as folder:
-            whole = f"{folder}/whole"
-            made = shell(f"pg_dump -Fc --no-acl {name} > {whole}")
-            assert made.returncode == 0, made.stderr
-            # The function works with a good backup, so a difference below is the damage.
-            done = shell(f"DB={name}\n{body}\nrestore {whole}")
-            assert done.returncode == 0 and await contents(name) == before, done.stderr
-            data = open(whole, "rb").read()
-            for cut in cuts:
-                with open(f"{folder}/cut", "wb") as f:
-                    f.write(data[:int(len(data) * cut)])
-                failed = shell(f"DB={name}\n{body}\nrestore {folder}/cut")
-                assert failed.returncode != 0, "a damaged backup must be reported"
-                if await contents(name) != before:
-                    changed += 1
-                    assert shell(f"DB={name}\n{body}\nrestore {whole}").returncode == 0
-        print(f"    {changed} of {len(cuts)} damaged backups changed the database")
-        c = await asyncpg.connect(w.dbs.dsn(name, admin=True))
-        await c.execute("DROP OWNED BY wordleadmin")        # in the database made above
-        await c.close()
-    return "changed after some cuts" if changed else "unchanged after every cut"
+            await c.execute("DROP OWNED BY wordleadmin")        # in the database made above
+            await c.close()
+    return found
 
 
 @defect("08", "A crash between recording a summary and posting it loses that day's board for good",
@@ -244,7 +288,7 @@ async def _(w):
 
     with swapped(parsing, post_day_results=crash), contextlib.suppress(RuntimeError):
         await w.events.on_message(m)
-    await w.events.on_message(m)
+    await w.events.on_message(m)        # read again after the restart
     return [kind(p) for p in ch.sent]
 
 
@@ -326,17 +370,17 @@ async def _(w):
     return tuple(found)
 
 
-@defect("07a", "3/60 is read as 3/6", should=None, today=(2000, 3))
+@defect("07", "3/60 is read as 3/6", should=None, today=(2000, 3))
 async def _(_w):
     return parsing.find_result("Wordle 2,000 3/60")
 
 
-@defect("07b", "Quoting someone's result records it as one's own", should=None, today=(2000, 1))
+@defect("07", "Quoting someone's result records it as one's own", should=None, today=(2000, 1))
 async def _(_w):
     return parsing.find_result("> Wordle 2,000 1/6\nhow?!")
 
 
-@defect("07c", "Pastes count for twelve hours after the puzzle closed everywhere",
+@defect("07", "Pastes count for twelve hours after the puzzle closed everywhere",
         should=(True, False, False), today=(True, True, True))
 async def _(_w):
     close = datetime.datetime.combine(
@@ -371,15 +415,15 @@ async def _(w):
     return await s.holders("uncontended_crowns", Y)
 
 
-@defect("15", "Impossible results in a summary are stored",
-        should=[], today=[(SAM, 7), (ALEX, 0)])
+@defect("15a", "Impossible results in a summary are stored",
+        should=[(KIM, 4)], today=[(SAM, 7), (KIM, 4), (ALEX, 0)])
 async def _(w):
     s, g, ch = place(w)
-    await w.events.on_message(summary(g, ch, [f"7/6: <@{SAM}>", f"0/6: <@{ALEX}>"]))
+    await w.events.on_message(summary(g, ch, [f"7/6: <@{SAM}>", f"4/6: <@{KIM}>", f"0/6: <@{ALEX}>"]))
     return await s.sql("SELECT user_id, attempts FROM scores ORDER BY attempts DESC")
 
 
-@defect("16", "Two players called Alex in one summary: one result is lost, or both if neither played before",
+@defect("16a", "Two players called Alex in one summary: one result is lost, or both if neither played before",
         should=([3, 5], [3, 5]), today=([5], []))
 async def _(w):
     found = []
@@ -416,32 +460,28 @@ async def _(w):
                         "WHERE wordle_number = $1 AND user_id = $2", Y, ALEX))[0][0]
 
 
-@defect("09b", "A quarter's awards are decided while its last puzzle is still open",
-        should=0, today="some")
+@defect("09b", "A quarter's awards are announced while its last puzzle is still open",
+        should=False, today=True)
 async def _(w):
     s, g, ch = place(w)
+    for back in range(1, 20):                                   # so only the time is wrong
+        await give(s, sam, MARCH_31 - back, 3)
     at = datetime.datetime(2027, 3, 31, 21, 5, tzinfo=UTC)      # five past midnight in Riyadh
-    with doubles.clock_at(at):                                  # open until 1 April, 12:00 UTC
-        await w.events.on_message(summary(g, ch, [f"👑 3/6: <@{SAM}>"], at=at))
+    await deliver(w, summary(g, ch, [f"👑 3/6: <@{SAM}>"], at=at))      # open until 1 April, 12:00 UTC
     assert await s.score(sam, MARCH_31) == 3
-    return "some" if await s.sql("SELECT 1 FROM period_awards") else 0
+    return "quarter awards" in [kind(p) for p in ch.sent]
 
 
-@defect("CC-05", "One day of play is enough for a full set of awards",
-        should=["daily board"], today=["daily board", "quarter awards"])
+@defect("CC-05", "Six days of play are enough for a quarter's awards",
+        should=False, today=True)
 async def _(w):
     s, g, ch = place(w)
-    await gc.update_settings(w.pool, s.gid, timezone="America/New_York")
-    at = datetime.datetime(2027, 4, 1, 12, 30, tzinfo=UTC)      # the quarter is over everywhere
-    with doubles.clock_at(at):
-        await w.events.on_message(summary(
-            g, ch, [f"👑 3/6: <@{SAM}>"], at=at, started=at - datetime.timedelta(hours=10)))
-    assert await s.score(sam, MARCH_31) == 3
-    return [kind(p) for p in ch.sent]
+    await a_quarter_of_play(s, g, ch, days=6)                   # the rule is seven
+    return "quarter awards" in [kind(p) for p in ch.sent]
 
 
-@defect("13", "Best Solve can go to a failed game that beat nobody",
-        should=[], today=[(None, 0.0)] * 4)
+@defect("13", "Best Solve goes to a failed game that beat nobody",
+        should=[], today=[("X", 0.0)] * 4)
 async def _(w):
     s, _, _ = place(w)
     for n in range(4):
@@ -449,11 +489,8 @@ async def _(w):
     day = wordle_date_for_number(Y)
     with gc.using(await gc.get_settings(w.pool, s.gid)):
         async with w.pool.acquire() as c:
-            won = [dict(r) for r in await c.fetch(
-                awards._solve_cte() + "SELECT attempts, ROUND(delta, 2) AS metric FROM rated",
-                day, day + datetime.timedelta(days=1))]
-            assert await awards.best_solve(c, day, day + datetime.timedelta(days=1))
-    return [(r["attempts"], float(r["metric"])) for r in won]
+            return [(r["attempts"] or "X", float(r["metric"]))
+                    for r in await awards.best_solve(c, day, day + datetime.timedelta(days=1))]
 
 
 @defect("14", "A group that did slightly better than the world is told it lost",
@@ -464,15 +501,22 @@ async def _(w):
         return worldwide.group_line(Y, 4.02, {"average": 4.04}).split("**. ")[1]
 
 
-@defect("22", "`month:` alone uses the database's own date, not the server's day",
-        should=1, today=0)
+@defect("22", "`month:January` just after midnight on 1 January shows last year's",
+        should=["#1 New"], today=["#1 Old"])
 async def _(w):
+    """The server is in Riyadh, where the year has changed. The database's year has not.
+
+    The year comes from the database, so this is the same boundary whenever it runs.
+    """
     s, _, _ = place(w)
-    future = doubles.NOW.replace(year=2035)
-    await give(s, sam, Y + (future - doubles.NOW).days, 3)
-    with doubles.clock_at(future), gc.using(await gc.get_settings(w.pool, s.gid)):
-        board = await generate_leaderboard_embed(w.bot, month=future.month)
-    return len(board.fields)
+    await gc.update_settings(w.pool, s.gid, timezone="Asia/Riyadh")
+    year = int((await s.sql("SELECT EXTRACT(YEAR FROM CURRENT_DATE)"))[0][0])
+    for name, who, first in (("Old", sam, year), ("New", alex, year + 1)):
+        await give(s, who, Y + (datetime.date(first, 1, 1) - wordle_date_for_number(Y)).days, 3, name=name)
+    with doubles.clock_at(datetime.datetime(year, 12, 31, 21, 30, tzinfo=UTC)), \
+            gc.using(await gc.get_settings(w.pool, s.gid)):
+        board = await generate_leaderboard_embed(w.bot, month=1)
+    return [f.name for f in board.fields]
 
 
 @defect("CC-04", "After a rename, boards keep the name that is last in the alphabet",
@@ -487,7 +531,7 @@ async def _(w):
 
 # ── posting ───────────────────────────────────────────────────────────────────
 
-@defect("16b", "A summary that arrives after the noon fallback posts the same day again (also CC-02)",
+@defect("CC-02", "A summary that arrives after the noon fallback posts the same day again",
         should=1, today=2)
 async def _(w):
     s, g, ch = place(w)
@@ -535,25 +579,30 @@ async def _(w):
 
 
 @defect("CC-07", "One post that Discord rejects takes the awards after it down too",
-        should=["quarter awards"], today=[])
+        should="all the others arrive", today="none of the others arrive")
 async def _(w):
-    s, g, ch = place(w)
-    real, tries = ch.send, []
+    """A quarter that is over everywhere, with enough play: every post in it is due."""
+    posted = []
+    for fails in (False, True):
+        s, g, ch = place(w)
+        if fails:
+            async def send(*args, _real=ch.send, _tries=[], **kwargs):
+                _tries.append(1)
+                if len(_tries) == 1:
+                    raise discord.HTTPException(types.SimpleNamespace(status=500, reason="no"), "no")
+                await _real(*args, **kwargs)
+            ch.send = send
+        with contextlib.suppress(discord.HTTPException):
+            await a_quarter_of_play(s, g, ch, days=20)
+        posted.append([kind(p) for p in ch.sent])
+    due, arrived = posted
+    assert due[0] == "daily board" and "quarter awards" in due, due
+    print(f"    due after the first: {due[1:]}")
+    return ("all the others arrive" if arrived == due[1:] else
+            "none of the others arrive" if not arrived else arrived)
 
-    async def first_fails(*args, **kwargs):
-        tries.append(1)
-        if len(tries) == 1:
-            raise discord.HTTPException(types.SimpleNamespace(status=500, reason="no"), "no")
-        await real(*args, **kwargs)
 
-    ch.send = first_fails
-    at = datetime.datetime(2027, 3, 31, 21, 5, tzinfo=UTC)
-    with doubles.clock_at(at), contextlib.suppress(discord.HTTPException):
-        await w.events.on_message(summary(g, ch, [f"👑 3/6: <@{SAM}>"], at=at))
-    return [kind(p) for p in ch.sent]
-
-
-@defect("20", "/monthly_champions silently drops every month after the 25th",
+@defect("20b", "/monthly_champions silently drops every month after the 25th",
         should=26, today=25)
 async def _(w):
     s, _, _ = place(w)
@@ -589,6 +638,44 @@ async def _(w):
     return "public" if "looked it up" in i.replies[0] and i.private == [False] else "private"
 
 
+@defect("CC-17", "A banned player who deletes their data stays in the database by name",
+        should=[(SAM, None)], today=[(SAM, "Sam")])
+async def _(w):
+    s, _, _ = place(w)
+    await s.run(AdminCog(w.bot), AdminCog.banuser, sam)
+    i = await s.run(PrivacyCog(w.bot), PrivacyCog.delete_my_data)
+    await i.view.confirm.callback(i)
+    return await s.sql("SELECT user_id, username FROM banned_users")
+
+
+@defect("CC-18", "A name the bot can't match is written to the server's log",
+        should=False, today=True)
+async def _(w):
+    _, g, ch = place(w)
+    log = io.StringIO()
+    with contextlib.redirect_stdout(log):
+        await w.events.on_message(summary(g, ch, [f"👑 3/6: <@{SAM}>", "4/6: @Somebody Private"]))
+    return "Somebody Private" in log.getvalue()
+
+
+@defect("CC-19", "Banning a player is announced to everyone",
+        should="private", today="public")
+async def _(w):
+    s, _, _ = place(w)
+    i = await s.run(AdminCog(w.bot), AdminCog.banuser, sam)
+    return "private" if i.private == [True] else "public"
+
+
+@defect("20a", "Any member can list the banned players, with their IDs, in public",
+        should="private", today="public")
+async def _(w):
+    s, _, _ = place(w)
+    await s.run(AdminCog(w.bot), AdminCog.banuser, sam)
+    i = await s.run(BannedUsersCog(w.bot), BannedUsersCog.banned_users)
+    assert str(SAM) in str(i.replies[0].to_dict())
+    return "private" if i.private == [True] else "public"
+
+
 # ── starting and staying up ───────────────────────────────────────────────────
 
 @defect("17", "The bot goes online even when one of its features failed to load",
@@ -596,6 +683,12 @@ async def _(w):
 async def _(w):
     assert await start(w.pool)
     return await start(w.pool, broken="cogs.privacy")
+
+
+@defect("17", "The bot goes online even when its commands could not be registered",
+        should=False, today=True)
+async def _(w):
+    return await start(w.pool, sync_error=RuntimeError("Discord refused the commands"))
 
 
 @defect("18", "The bot starts as a database superuser, for whom servers are not kept apart",
@@ -606,7 +699,7 @@ async def _(w):
         return await start(admin)
 
 
-@defect("24a", "Any Python program with bot.py in its name stops the bot from starting",
+@defect("24", "Any Python program with bot.py in its name stops the bot from starting",
         should=False, today=True)
 async def _(_w):
     assert not app.is_bot_already_running()
@@ -619,10 +712,23 @@ async def _(_w):
         other.wait()
 
 
-@defect("24b", "No dependency has a fixed version, so two installs can differ",
+@defect("24", "No direct dependency has a fixed version",
         should=[], today=["discord.py", "asyncpg", "matplotlib", "boto3", "python-dotenv", "psutil", "tzdata"])
 async def _(_w):
     return [line for line in open("requirements.txt", encoding="utf-8").read().split() if "==" not in line]
+
+
+@defect("24", "The packages those depend on are recorded nowhere, so fixing the direct ones is not enough",
+        should="every installed package is recorded", today="some are recorded nowhere")
+async def _(_w):
+    def plain(name):
+        return re.sub(r"[-_.]+", "-", name).lower()
+
+    recorded = {plain(re.split(r"[=<>~\[ ;]", line)[0])
+                for line in open("requirements.txt", encoding="utf-8").read().splitlines()}
+    installed = {plain(d.metadata["Name"]) for d in importlib.metadata.distributions()} - {"pip", "setuptools", "wheel"}
+    print(f"    {len(installed - recorded)} of {len(installed)} installed packages")
+    return "some are recorded nowhere" if installed - recorded else "every installed package is recorded"
 
 
 @defect("CC-08", "A bot that cannot start reports success to the system that should restart it",
@@ -634,18 +740,56 @@ async def _(_w):
     return done.returncode or 0
 
 
-@defect("CC-09", "One database error ends the worldwide updates until the next restart",
-        should="survives", today="stops: OSError")
-async def _(_w):
-    class Down:
-        def acquire(self):
-            raise OSError("connection refused")
+@defect("CC-09", "A database error ends the worldwide updates until the next restart",
+        should={"OSError": "goes on", "TimeoutError": "goes on",
+                "ConnectionDoesNotExistError": "goes on", "InterfaceError": "goes on"},
+        today={"OSError": "goes on", "TimeoutError": "goes on",
+               "ConnectionDoesNotExistError": "stops", "InterfaceError": "stops"})
+async def _(w):
+    """The real scheduled loop, with its waiting times shortened. One update fails, the next can work.
 
+    discord.py retries network errors by itself. PostgreSQL's own errors are not among them.
+    """
+    class AtOnce:
+        def delay(self):
+            return 0
+
+    async def after(error):
+        tries, updated = [], asyncio.Event()
+
+        class FailsOnce:
+            def acquire(self):
+                tries.append(1)
+                if len(tries) == 1:
+                    raise error
+                return w.pool.acquire()
+
+        async def refresh(_conn):
+            updated.set()
+
+        loop = ServerCog(types.SimpleNamespace(pg_pool=FailsOnce())).update_worldwide
+        loop.change_interval(seconds=0)
+        with swapped(server_module, refresh=refresh), swapped(tasks, ExponentialBackoff=AtOnce):
+            running, done = loop.start(), asyncio.create_task(updated.wait())
+            await asyncio.wait({running, done}, timeout=5, return_when=asyncio.FIRST_COMPLETED)
+            assert updated.is_set() or running.done(), "neither updated nor stopped"
+            loop.cancel()
+            done.cancel()
+            await asyncio.gather(running, done, return_exceptions=True)
+        return "goes on" if updated.is_set() else "stops"
+
+    logging.disable(logging.CRITICAL)
     try:
-        await ServerCog.update_worldwide.coro(ServerCog(types.SimpleNamespace(pg_pool=Down())))
-        return "survives"
-    except Exception as e:
-        return f"stops: {type(e).__name__}"
+        found = {type(e).__name__: await after(e) for e in (
+            OSError("refused"), asyncio.TimeoutError(),
+            asyncpg.ConnectionDoesNotExistError("connection lost"), asyncpg.InterfaceError("pool is closing"))}
+    finally:
+        logging.disable(logging.NOTSET)
+    s, g, ch = place(w)
+    await w.events.on_message(summary(g, ch, [f"👑 3/6: <@{SAM}>"]))
+    assert await s.score(sam, Y) == 3
+    print("    scores are still recorded afterwards")
+    return found
 
 
 async def main():
@@ -666,7 +810,8 @@ async def main():
             for line in log.getvalue().splitlines():
                 if line.startswith("    "):
                     print("  " + line)
-    print(f"\n{len(DEFECTS) - surprises} known defects reproduced, {surprises} surprises. None of these are passes.")
+    print(f"\n{len({d[0] for d in DEFECTS})} findings in {len(DEFECTS)} reproductions, {surprises} surprises. "
+          "None of these are passes.")
     return surprises
 
 
