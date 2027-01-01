@@ -5,7 +5,7 @@ DATED="test_guild_isolation.py test_admin.py test_lifecycle.py"
 # Slow enough to deserve a part of their own. No date in it depends on today.
 ALONE="test_migrations.py test_recovery.py test_startup.py test_upgrade.py"
 # Every other file with mandatory checks. testing/suite.py fails if a test file is not listed.
-PLAIN=$(grep -v '^[ #]' testing/checks.txt | grep -vxF "$(tr ' ' '\n' <<<"$DATED $ALONE")")
+PLAIN=$(sed -nE 's/^([^ #]+).*/\1/p' testing/checks.txt | grep -vxF "$(tr ' ' '\n' <<<"$DATED $ALONE")")
 
 part plain python -m testing.suite --complete $PLAIN
 for test in $ALONE; do part "${test%.py}" python -m testing.suite "$test"; done

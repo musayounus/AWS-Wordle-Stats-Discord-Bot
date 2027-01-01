@@ -1,15 +1,17 @@
 # Every mandatory check, under the file it is in. See testing/suite.py.
 # A new check has to be added here, and one that is removed has to be removed here too.
+# x10 means that a full run needs the file at ten different moments. Without it, once.
 test_accounting.py
     test_all_of_them_passing
     test_a_check_that_disappeared
     test_a_skipped_check
     test_a_file_that_ends_early_without_an_error
     test_a_file_without_checks
+    test_a_whole_group_that_disappeared
     test_a_failing_check
     test_a_check_nobody_listed
     test_a_test_file_nobody_listed
-test_admin.py
+test_admin.py x10
     check_admin_commands_need_manage_server
     check_every_command_passes_the_gate_first
     check_errors_are_explained_without_details
@@ -65,7 +67,7 @@ test_distribution.py
     test_missing_rows_are_zero
     test_world_markers
     test_only_fails
-test_guild_isolation.py
+test_guild_isolation.py x10
     check_no_server_means_no_access
     check_cannot_write_into_another_server
     check_home_server_keeps_its_rows_and_settings
@@ -108,7 +110,7 @@ test_i18n.py
     test_menus_reach_discord_in_every_language
     test_help_fits_in_every_language
     test_choosing_a_language
-test_lifecycle.py
+test_lifecycle.py x10
     check_the_bot_starts_with_every_command
     check_the_heartbeat_follows_the_database
     check_jobs_wait_until_the_bot_has_caught_up

@@ -109,4 +109,6 @@ awk '/^RESULT /{for (i = 3; i < NF; i += 2) sum[$i] += $(i + 1); parts++}
      END {printf "TOTAL  parts %d", parts
           split("files mandatory passed failed skipped not-run unlisted", names, " ")
           for (i = 1; i in names; i++) printf "  %s %d", names[i], sum[names[i]]; print ""}' "$LOGS"/*.log
+# That a group is missing from testing/parts.sh shows only from outside.
+cat "$LOGS"/*.log | docker run --rm -i --network none "$RUN" python -m testing.suite --covered || status=1
 exit $status

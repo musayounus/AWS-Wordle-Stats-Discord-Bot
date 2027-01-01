@@ -58,6 +58,22 @@ def test_a_file_without_checks():
     assert run("", listed="")[0] == 1
 
 
+def test_a_whole_group_that_disappeared():
+    """In the output of a full run, where nobody is left to report the missing one."""
+    def group(when, *files):
+        return "".join(f"--- {f}\nok  something\n" for f in files) + f"RESULT {when} files {len(files)} passed 1\n"
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder, "checks.txt")
+        path.write_text("# comment x9\nonce.py\n    a check x3\ndated.py x2\n", encoding="utf-8")
+        once, one, two = group("-", "once.py"), group("2027-01-20T16:00", "dated.py"), group("2027-03-01T16:00", "dated.py")
+        assert suite.uncovered(once + one + two, path) == []
+        for output, name in ((one + two, "once.py"), (once + one, "dated.py"), (once, "dated.py"), (once + one + one, "dated.py"),
+                             (once + one + two + two, "dated.py"), (once + one + "--- dated.py\nTraceback\n", "dated.py")):
+            assert [p.split()[0] for p in suite.uncovered(output, path)] == [name], output
+        assert len(suite.uncovered("", path)) == 2
+
+
 def test_a_failing_check():
     status, counts, text = run(GOOD.replace("def test_b(): pass", "def test_b(): assert 1 == 2"))
     assert (status, counts) == (1, {"mandatory": 3, "passed": 1, "failed": 1, "not-run": 1}), counts

@@ -1,6 +1,7 @@
 """Runs test files and compares what they checked with what they have to check.
 
     python -m testing.suite FILE...     --complete also fails for a test file nobody listed
+    python -m testing.suite --covered   given the output of a full run: did all of it happen?
 
 testing/checks.txt names every mandatory check. A test file prints one line per check:
 `ok  name`, `FAIL name` or `skipped name`. Passing means that every check on the list said
@@ -27,9 +28,25 @@ def read_checks(path=CHECKS):
         if line.startswith(" "):
             checks[file].append(line.strip())
         elif line and not line.startswith("#"):
-            file = line
+            file = line.split()[0]
             checks[file] = []
     return checks
+
+
+def uncovered(output, path=CHECKS):
+    """Files that a full run didn't get to as often, or at as many moments, as the list says."""
+    wanted = {name: int(times or 1) for name, times in re.findall(
+        r"^([^ #\n]+)(?: x(\d+))?$", path.read_text(encoding="utf-8"), re.M)}
+    runs, group = collections.defaultdict(list), []
+    for file, when in re.findall(r"^(?:--- (\S+)|RESULT (\S+) .*)$", output, re.M):
+        if file:
+            group.append(file)
+        else:       # the end of a group, which ran at one moment
+            for name in group:
+                runs[name].append(when)
+            group = []
+    return [f"{name} ran at {len(set(runs[name]))} different moments in {len(runs[name])} runs, not {times}"
+            for name, times in wanted.items() if not len(set(runs[name])) == len(runs[name]) == times]
 
 
 def reported(output):
@@ -94,4 +111,8 @@ def main(args, path=CHECKS):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--covered"]:
+        missing = uncovered(sys.stdin.read())
+        print("\n".join(f"PROBLEM {m}" for m in missing) or "Every group of tests has run.")
+        sys.exit(bool(missing))
     sys.exit(main(sys.argv[1:]))
