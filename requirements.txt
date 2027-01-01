@@ -3,5 +3,4 @@ asyncpg
 matplotlib
 boto3
 python-dotenv
-psutil
 tzdata

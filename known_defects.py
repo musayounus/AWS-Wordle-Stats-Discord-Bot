@@ -654,21 +654,8 @@ async def _(w):
 
 # ── starting and staying up ───────────────────────────────────────────────────
 
-@defect("24", "Any Python program with bot.py in its name stops the bot from starting",
-        should=False, today=True)
-async def _(_w):
-    assert not app.is_bot_already_running()
-    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "robot.py"])
-    try:
-        time.sleep(0.5)
-        return app.is_bot_already_running()
-    finally:
-        other.kill()
-        other.wait()
-
-
 @defect("24", "No direct dependency has a fixed version",
-        should=[], today=["discord.py", "asyncpg", "matplotlib", "boto3", "python-dotenv", "psutil", "tzdata"])
+        should=[], today=["discord.py", "asyncpg", "matplotlib", "boto3", "python-dotenv", "tzdata"])
 async def _(_w):
     return [line for line in open("requirements.txt", encoding="utf-8").read().split() if "==" not in line]
 

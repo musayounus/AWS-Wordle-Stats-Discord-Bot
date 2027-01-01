@@ -164,6 +164,11 @@ test_seasons.py
     test_season_of_wordle
     test_snapshot_comparable_against_the_passed_season
     test_summary_window_uses_the_summarys_season_not_today
+test_single_instance.py
+    test_of_many_at_once_one_runs
+    test_it_is_free_again_however_the_last_one_ended
+    test_a_leftover_file_means_nothing
+    test_other_programs_do_not_matter
 test_startup.py
     check_a_healthy_bot_starts
     check_each_wrong_database_keeps_it_offline

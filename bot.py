@@ -14,26 +14,6 @@ if sys.platform == 'win32':
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
 
-# prevent duplicate runs
-import psutil
-def is_bot_already_running():
-    current_pid = os.getpid()
-    for proc in psutil.process_iter(['pid','name','cmdline']):
-        try:
-            # On Windows a venv's python.exe is a launcher with our own command line.
-            if proc.info['pid'] in (current_pid, os.getppid()):
-                continue
-            cmd = proc.info['cmdline']
-            if proc.info['name'] and 'python' in proc.info['name'].lower() and cmd and 'bot.py' in ' '.join(cmd):
-                return True
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            continue
-    return False
-
-if is_bot_already_running():
-    print("⛔ Another bot instance is already running. Exiting.")
-    sys.exit(1)
-
 # Load .env early (for TOKEN, AWS_REGION, RDS_*, etc)
 load_dotenv()
 
@@ -42,6 +22,7 @@ import config
 
 from db import checks
 from db.pool import create_db_pool
+from utils import single_instance
 from utils.guild_context import GuildSettings, enter_guild, use
 from utils.i18n import DISCORD_LOCALES, CommandTranslator, t
 
@@ -227,6 +208,10 @@ async def on_error(event_method, *args, **kwargs):
     print(f"❌ Unhandled error in {event_method}:\n{traceback.format_exc()}")
 
 if __name__ == "__main__":
+    lock = single_instance.take()
+    if lock is None:
+        print("⛔ Another bot is already running on this account.", flush=True)
+        sys.exit(1)
     try:
         bot.run(config.TOKEN)
     except Exception as e:
