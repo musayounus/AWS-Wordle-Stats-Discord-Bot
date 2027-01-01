@@ -59,7 +59,7 @@ isolated() {
     docker run -d --name "$name-db" --label "run=$RUN" --network "$name" --network-alias db \
         --tmpfs /var/lib/postgresql/data --tmpfs /small:size=24m,uid=999,gid=999,mode=700 \
         -e POSTGRES_PASSWORD=synthetic \
-        "$POSTGRES" -c "crownle.test_run=$token" -c crownle.rehearsal=on -c fsync=off >/dev/null || return 1
+        "$POSTGRES" -c "crownle.test_run=$token" -c fsync=off >/dev/null || return 1
     for _ in $(seq 120); do
         docker exec "$name-db" pg_isready -q -h 127.0.0.1 -U postgres && break
         sleep 0.25
@@ -67,6 +67,9 @@ isolated() {
     # Asked inside the container itself, so the tests can tell it from any other server.
     server=$(docker exec "$name-db" psql -h 127.0.0.1 -U postgres -Atc \
         'SELECT system_identifier FROM pg_control_system()') || return 1
+    # What makes this a server for rehearsals. See `rehearsing` in db/recovery.py.
+    docker exec "$name-db" psql -h 127.0.0.1 -U postgres -qAt -c "ALTER SYSTEM SET crownle.rehearsal = '$server'" \
+        -c 'SELECT pg_reload_conf()' >/dev/null || return 1
     echo "network: $(docker network inspect -f \
         'internal={{.Internal}}, gateway mode {{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' \
         "$name"), published ports: $(docker port "$name-db" | wc -l), server $server"

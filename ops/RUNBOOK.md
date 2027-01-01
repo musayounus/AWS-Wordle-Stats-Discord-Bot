@@ -157,7 +157,8 @@ Two limits:
   Pointing it at a copy is a decision for the owner, by hand, and only before the first upgrade is over.
 
 **Quarantine** is a setting that PostgreSQL keeps with the database, through renames and restarts.
-Only a superuser can change it. The bot checks it on every new connection. If it finds one at
+Only a superuser can change it, and no setting of a role or a session can hide it from the bot. The bot
+checks it on every new connection. If it finds one at
 start, it goes online without any database, and answers every command with "My data is being
 checked". The alarm goes off.
 
@@ -168,7 +169,10 @@ before anyone can see it, and there is no record yet to do that from. Until ther
 
 - No command lifts a quarantine.
 - `swap`, which puts a restored copy in the live database's place, refuses to run except on a server
-  started with `crownle.rehearsal=on`.
+  for rehearsals. On that one, `ALTER SYSTEM SET crownle.rehearsal` has been set to the server's **own**
+  number, the first half of `DATABASE_IDENTITY`. Copied settings therefore allow nothing elsewhere.
+  Never set it on the real server.
+- Both are protections against accidents. Whoever is a PostgreSQL superuser can get around them.
 
 If the live database is lost before then, keep the bot stopped, restore into quarantine, and decide
 by hand with the owner. Don't remove the mark to get going again.
@@ -192,7 +196,9 @@ by hand with the owner. Don't remove the mark to get going again.
 
 ## Deleting a database
 
-- A quarantined copy: `python -m db.recovery discard NAME`. It refuses everything else.
+- A quarantined copy: `python -m db.recovery discard NAME`. It refuses everything else, and refuses to
+  delete anything at all unless `RDS_DBNAME` and `DATABASE_IDENTITY` name a database that is there and
+  open. If the live one is lost, or has been swapped, its copies may be all there is.
 - A previous version's database: by hand, and only after looking. List what is in it, check that
   nothing else uses it, get the owner's approval, then `DROP DATABASE`. No script does this.
 

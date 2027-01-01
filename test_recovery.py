@@ -584,13 +584,16 @@ async def check_what_a_swap_refuses(p):
     ):
         assert why in await refusal(recovery.swap(copy, live, identity)), (copy, live)
 
-    async def outside_a_rehearsal(database):
-        conn = await backup.connect(database)
-        await conn.execute("SET crownle.rehearsal = off")
-        return conn
+    # Anywhere but on a server whose own number is set, and however "on" it is said to be.
+    here = p.identity.split("/")[0]
+    for value in ("", "on", "true", str(int(here) + 1), p.identity):
+        async def elsewhere(database):
+            conn = await backup.connect(database)
+            await conn.execute("SELECT set_config('crownle.rehearsal', $1, false)", value)
+            return conn
 
-    with swapped(recovery, connect=outside_a_rehearsal):
-        assert "can't go live yet" in await refusal(recovery.swap(name, p.live, p.identity))
+        with swapped(recovery, connect=elsewhere):
+            assert "can't go live yet" in await refusal(recovery.swap(name, p.live, p.identity)), value
     await p.untouched()
     # The bot's role can neither lift the mark nor set another.
     bot = await asyncpg.connect(p.dsn(name))
@@ -601,17 +604,48 @@ async def check_what_a_swap_refuses(p):
         except asyncpg.InsufficientPrivilegeError:
             pass
     await bot.close()
+    # Nor does it get past one with a setting of its own, which goes before the database's.
+    for where in (f"ROLE {p.role} IN DATABASE {name}", f"ROLE {p.role}", "ROLE ALL"):
+        await p.admin.execute(f"ALTER {where} SET crownle.quarantine = ''")
+        assert await p.usable(name) == "quarantined", where
+        await p.admin.execute(f"ALTER {where} RESET crownle.quarantine")
+    bot = await asyncpg.connect(p.dsn(name), server_settings={"crownle.quarantine": ""})
+    assert "in quarantine" in await refusal(checks.guard(bot, p.identity))
+    await bot.close()
     # An interrupted swap leaves no session behind, but a bot that reconnects must still be stopped.
     with quiet():
         previous = await recovery.swap(name, p.live, p.identity)
     assert await p.usable() == "quarantined" and await p.usable(previous) == "open"
     assert "may have been used" in await refusal(recovery.undo(previous, previous, p.identity))
-    assert "only a quarantined copy" in await refusal(recovery.discard(previous, p.live)), "the old data stays"
-    assert "only a quarantined copy" in await refusal(recovery.discard("postgres", p.live))
-    assert "only a quarantined copy" in await refusal(recovery.discard(p.live, p.live))
     with quiet():
         copy = await recovery.undo(previous, p.live, p.identity)
-        await recovery.discard(copy, p.live)
+        await recovery.discard(copy, p.live, p.identity)
+    assert await p.copies() == []
+    await p.untouched()
+
+
+async def check_nothing_is_deleted_while_it_is_unclear_what_is_live(p):
+    with quiet():
+        name = await recovery.restore(await p.back_up(), p.identity)
+        spare = await recovery.restore(await p.back_up(), p.identity)
+        number = (await recovery.marks(p.admin))[name][0]
+        previous = await recovery.swap(name, p.live, p.identity)
+    # The restored one has the live name now, and a mark: without the settings it looks like any copy.
+    there = await p.everything(p.live)
+    for live, identity in ((None, None), (None, p.identity), (p.live, None), ("", ""), ("a_name_from_an_old_file", p.identity),
+                           (p.live, p.identity), (p.live, number), (previous, "1/2"), (previous, number), (spare, p.identity)):
+        for target in (p.live, previous, spare, "postgres"):
+            assert "Nothing was deleted" in await refusal(recovery.discard(target, live, identity)), (live, identity, target)
+    assert await p.everything(p.live) == there and set(await p.copies()) == {previous, spare}
+    with quiet():
+        copy = await recovery.undo(previous, p.live, p.identity)
+    for target in (p.live, "postgres", "template1", "nothing"):
+        assert "only a quarantined copy" in await refusal(recovery.discard(target, p.live, p.identity)), target
+    bot = await asyncpg.connect(p.dsn(spare))
+    assert "being accessed by other users" in await refusal(recovery.discard(spare, p.live, p.identity))
+    await bot.close()
+    for target in (copy, spare):
+        assert await killed_at(p, "", "discard", target) == ""
     assert await p.copies() == []
     await p.untouched()
 

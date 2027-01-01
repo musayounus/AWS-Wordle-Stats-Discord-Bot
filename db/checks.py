@@ -18,7 +18,12 @@ IDENTITY = """
     FROM pg_control_system()
 """
 # Kept by PostgreSQL with the database itself, through renames. Only a superuser can set it.
-QUARANTINE = "SELECT NULLIF(current_setting('crownle.quarantine', true), '')"
+# Read from where it is kept: a setting of the role or the session would hide it from SHOW.
+QUARANTINE = """
+    SELECT option_value FROM pg_db_role_setting, pg_options_to_table(setconfig)
+    WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND setrole = 0 AND option_name = 'crownle.quarantine'
+"""
 
 # What an extension brought along is not ours to judge.
 OWN = ("NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = {0}.oid AND d.deptype = 'e' "
@@ -37,7 +42,8 @@ class Quarantined(Unsafe):
 
 async def guard(conn, identity):
     """Refuse a connection to a quarantined database, or to another one than expected."""
-    if mark := await conn.fetchval(QUARANTINE):
+    mark = await conn.fetchval(QUARANTINE)
+    if mark is not None:
         raise Quarantined(f"the database is in quarantine ({mark})")
     actual = await conn.fetchval(IDENTITY)
     if actual != identity:

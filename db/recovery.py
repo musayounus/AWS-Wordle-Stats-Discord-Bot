@@ -12,7 +12,7 @@ Nothing here writes to the live database. A restore fills a new one, which carri
 quarantine mark from before its first row, and the bot refuses a marked database. There is
 deliberately no command that lifts a quarantine: first the deletions made after the backup
 have to be repeated, and the record they would be read from does not exist yet. Until then
-`swap` only works on a server started for rehearsals.
+`swap` only works on a server that was set up for rehearsals: see `rehearsing`.
 """
 import asyncio
 import collections
@@ -68,6 +68,15 @@ async def marks(conn):
                         CASE WHEN NOT datallowconn THEN 'unfinished, and closed to everyone' END) AS mark
         FROM pg_database d LEFT JOIN pg_db_role_setting s ON s.setdatabase = d.oid AND s.setrole = 0
         ORDER BY datname""")}
+
+
+async def rehearsing(conn):
+    """Is this a server for rehearsals? Its setting crownle.rehearsal then names the server itself.
+
+    So a configuration, a command or a role that is taken over from there allows nothing here.
+    """
+    return await conn.fetchval("SELECT current_setting('crownle.rehearsal', true) = system_identifier::text "
+                               "FROM pg_control_system()")
 
 
 async def mark(conn, name, text):
@@ -205,7 +214,7 @@ async def migrate_restored(name, home=None, approved=""):
 async def swap(name, live, identity):
     """Give a verified copy the live database's name. The old one keeps its data under another."""
     async with hub() as admin:
-        if await admin.fetchval("SELECT current_setting('crownle.rehearsal', true)") != "on":
+        if not await rehearsing(admin):
             raise Failed("a restored database can't go live yet: nothing repeats the deletions made since the backup")
         if live in SERVERS_OWN:
             raise Failed(f"{live} is the server's own database, and may hold more than Crownle")
@@ -252,9 +261,14 @@ async def undo(previous, live, identity):
         return name
 
 
-async def discard(name, live):
+async def discard(name, live, identity):
+    """Delete a quarantined copy, as long as it is certain which database is the live one."""
     async with hub() as admin:
-        if name == live or name in SERVERS_OWN or not (await marks(admin)).get(name, (None, None))[1]:
+        known = await marks(admin)
+        if not live or not identity or known.get(live) != (identity, None):
+            raise Failed(f"RDS_DBNAME and DATABASE_IDENTITY have to name the database in use, and {live or 'nothing'} "
+                         f"({identity or 'no identity'}) is not one that is there and open. Nothing was deleted")
+        if name == live or name in SERVERS_OWN or not known.get(name, (None, None))[1]:
             raise Failed(f"only a quarantined copy can be deleted here, and {name} is not one")
         await admin.execute(f"DROP DATABASE {quoted(name)}")
 
@@ -388,7 +402,7 @@ async def main(command="status", *args):
     elif command == "undo":
         print(f"{live} is back. The restored copy is {await undo(args[0], live, identity)}.")
     elif command == "discard":
-        await discard(args[0], live)
+        await discard(args[0], live, identity)
     elif command == "upgrade":
         name, number = await upgrade(live, identity, *args)
         print(f"RDS_DBNAME={name}\nDATABASE_IDENTITY={number}")
