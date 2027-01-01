@@ -175,11 +175,84 @@ def test_wordle_label():
     assert wordle_label(1888) == "Wordle #1888"
 
 
-def test_answer_lookup_falls_back_to_none():
-    """A day the feed has no puzzle for must not break the awards."""
+ANSWER_1888 = b'{"id": 1, "solution": "murky", "print_date": "2026-08-20", "days_since_launch": 1888}'
+
+
+def look_up(body=b"", status=200, error=None):
+    """(what fetch_answer(1888) returns, the addresses it asked) for one response.
+
+    Only the connection is replaced: reading and checking the response is the real code.
+    """
     import asyncio
+    import json
+    from unittest import mock
+
+    import aiohttp
     from utils.awards import fetch_answer
-    assert asyncio.run(fetch_answer(-5000)) is None
+    asked = []
+
+    class Response:
+        def __init__(self):
+            self.status = status
+
+        async def __aenter__(self):
+            if error:
+                raise error
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+
+        async def json(self, content_type="application/json"):
+            return json.loads(body)
+
+    class Session:
+        def __init__(self, timeout):
+            assert timeout.total == 5, "an award must not wait long for a decoration"
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+
+        def get(self, url):
+            asked.append(url)
+            return Response()
+
+    with mock.patch.object(aiohttp, "ClientSession", Session):
+        return asyncio.run(fetch_answer(1888)), asked
+
+
+def test_answer_lookup_reads_the_puzzle_of_that_day():
+    assert look_up(ANSWER_1888) == (
+        "MURKY", ["https://www.nytimes.com/svc/wordle/v2/2026-08-20.json"])
+
+
+def test_answer_lookup_falls_back_to_none():
+    """Whatever goes wrong, the awards are posted without the word."""
+    import asyncio
+
+    import aiohttp
+    for name, response in {
+        "no such day": dict(body=ANSWER_1888, status=404),
+        "the site is broken": dict(body=ANSWER_1888, status=500),
+        "nothing": dict(body=b""),
+        "a web page": dict(body=b"<html>Are you a robot?</html>"),
+        "cut off": dict(body=ANSWER_1888[:40]),
+        "not an object": dict(body=b'["murky"]'),
+        "another puzzle": dict(body=ANSWER_1888.replace(b"1888", b"1889")),
+        "no puzzle number": dict(body=b'{"solution": "murky"}'),
+        "no word": dict(body=b'{"days_since_launch": 1888}'),
+        "an empty word": dict(body=ANSWER_1888.replace(b"murky", b"")),
+        "not a word": dict(body=ANSWER_1888.replace(b"murky", b"<b>1</b>")),
+        "a number": dict(body=ANSWER_1888.replace(b'"murky"', b"7")),
+        "too slow": dict(error=asyncio.TimeoutError()),
+        "no connection": dict(error=aiohttp.ClientConnectionError("refused")),
+        "no name server": dict(error=OSError("Name or service not known")),
+    }.items():
+        answer, asked = look_up(**response)
+        assert answer is None and len(asked) == 1, (name, answer)
 
 
 def test_messages_respect_embed_caps():
