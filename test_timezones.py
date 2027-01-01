@@ -62,6 +62,20 @@ def check_a_puzzle_is_open_from_the_first_midnight_to_the_last():
         assert (oldest <= N <= newest) == live, now
 
 
+def check_two_or_three_puzzles_are_open_at_once():
+    """50 hours each, one new one a day: for two hours a day there are three."""
+    noon = datetime.datetime(2026, 11, 20, 12, tzinfo=UTC)
+    second = datetime.timedelta(seconds=1)
+    ten = noon - datetime.timedelta(hours=2)
+    for now, expected in ((ten - second, (N - 1, N)), (ten, (N - 1, N + 1)),
+                          (noon - second, (N - 1, N + 1)), (noon, (N, N + 1))):
+        assert open_puzzles(now) == expected, now
+    for minute in range(24 * 60):
+        now = ten + datetime.timedelta(minutes=minute)
+        oldest, newest = open_puzzles(now)
+        assert newest - oldest + 1 == (3 if ten <= now < noon else 2), now
+
+
 def check_results_from_ahead_of_the_server_count():
     for place, hour, server in ((TOKYO, 8, NY), (AUCKLAND, 7, LONDON), (KARACHI, 0, RIYADH), (TOKYO, 8, None)):
         with moment(at(place, hour), server):
