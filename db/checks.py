@@ -57,10 +57,13 @@ async def unexpected_objects(conn):
           AND pronamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema') ORDER BY 1""")]
 
 
+def expected_migrations():
+    return [p.name for p in sorted(migrate.MIGRATIONS.glob("*.sql"))]
+
+
 async def problems(conn):
     """Every reason not to open for business on this connection. Changes nothing."""
-    found = []
-    expected = [p.name for p in sorted(migrate.MIGRATIONS.glob("*.sql"))]
+    found, expected = [], expected_migrations()
     applied = []
     if await conn.fetchval("SELECT to_regclass('public.schema_migrations')"):
         applied = [r[0] for r in await conn.fetch("SELECT name FROM schema_migrations ORDER BY name")]

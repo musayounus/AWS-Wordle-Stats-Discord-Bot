@@ -24,7 +24,7 @@ import asyncpg
 from db import backup, checks, recovery
 from db.backup import Failed
 from db.migrate import migrate
-from test_migrations import HOME, NAMES, OTHER, ROWS, contents, legacy, structure
+from test_migrations import FILES, HOME, NAMES, OTHER, ROWS, contents, legacy, migrate_from, structure
 from testing.database import Databases
 
 DAY = datetime.timedelta(days=1)
@@ -393,9 +393,9 @@ asyncio.run(recovery.main(*sys.argv[1:]))
 """
 
 
-async def killed_at(p, target, *command):
+async def killed_at(p, target, *command, live=None, identity=None):
     """Run the tool itself and kill it, without a chance to clean up, at one of its steps."""
-    env = {**os.environ, "RDS_DBNAME": p.live, "DATABASE_IDENTITY": p.identity}
+    env = {**os.environ, "RDS_DBNAME": live or p.live, "DATABASE_IDENTITY": identity or p.identity}
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-c", KILLED, target, *map(str, command), env=env,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
@@ -417,8 +417,10 @@ async def check_being_killed_at_any_step_of_a_restore(p):
         if target in steps[:3]:
             assert not left, target
         elif target == "mark":
-            # Created, and nothing loaded yet: no rows, and no way to go live.
-            assert list(marks.values()) == [None] and (await p.everything(left[0]))[0] == {}
+            # Created, and not marked yet: nobody can connect to it at all.
+            assert list(marks.values()) == ["unfinished, and closed to everyone"]
+            for admin in (False, True):
+                assert "not currently accepting" in await refusal(asyncpg.connect(p.dsn(left[0], admin)))
         else:
             assert len(left) == 1 and marks[left[0]].startswith("verified" if target == "done" else "unfinished"), target
             assert await p.usable(left[0]) == "quarantined"
@@ -454,6 +456,115 @@ async def check_being_killed_at_any_step_of_the_swap(p):
         with quiet():
             assert await recovery.undo(previous, p.live, p.identity)
         await p.untouched()
+
+
+# ── backups of an older version ───────────────────────────────────────────────
+
+async def check_the_single_server_backup_outlives_its_database(p):
+    """Made before the first upgrade, by the same tool, and needed after the original is gone."""
+    from test_startup import start, stop
+    conn = await legacy(p)
+    lost, identity, rows = p.made[-1], await conn.fetchval(checks.IDENTITY), await contents(conn)
+    await conn.close()
+    before, dump = await p.everything(lost), await p.back_up(lost, identity)
+    await p.admin.execute(f"DROP DATABASE {p.made.pop()} WITH (FORCE)")
+
+    assert "holds what was backed up" in await killed_at(p, "", "restore", dump, identity)
+    [old] = await p.copies()
+    assert await p.everything(old) == before and await p.usable(old) == "quarantined"
+    assert "not a verified copy" in await refusal(recovery.swap(old, lost, identity)), "not as it is"
+    # The bot's own checks are as strict as ever: with the mark, and even without it.
+    number = (await recovery.marks(p.admin))[old][0]
+    error, said = await start(p.dsn(old), number)
+    assert error is None and "No database and no features" in said and app().bot.pg_pool is None
+    bot = await asyncpg.connect(p.dsn(old))
+    assert {f"migration {n} is missing" for n in NAMES} <= set(await checks.problems(bot))
+    # The single-server bot itself could go on with it: this is the way it stores a result.
+    attempt = bot.transaction()
+    await attempt.start()
+    await bot.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES (1, 'Sam', 1800, "
+                      "'2026-05-24', 2) ON CONFLICT (user_id, wordle_number) DO UPDATE SET attempts = 2")
+    await attempt.rollback()
+    await bot.close()
+    before = await p.everything(old)        # that used up a number of a sequence, which doesn't roll back
+
+    assert "no home guild" in await refusal(recovery.migrate_restored(old))
+    lines, approval = await listed(p, recovery.migrate_restored(old, str(HOME)))
+    assert all(line.startswith("migration ") or "guild_id=999" in line for line in lines), lines
+    assert await p.copies() == [old] and await p.everything(old) == before, "nothing is left of a refusal"
+    assert "is up to date and verified" in await killed_at(p, "", "migrate", old, HOME, approval)
+    [new] = set(await p.copies()) - {old}
+    assert await p.everything(old) == before and await p.usable(new) == "quarantined"
+    bot = await asyncpg.connect(p.dsn(new))
+    assert await checks.problems(bot) == [] and await contents(bot, HOME) == rows
+    assert not any((await contents(bot, OTHER)).values())
+    await bot.close()
+    for wrong in (new, p.live, "nothing"):
+        assert "not a restored copy of an older version" in await refusal(recovery.migrate_restored(wrong, str(HOME)))
+    assert "There was no other one" in await killed_at(p, "", "swap", new, live=lost, identity=identity)
+    error, said = await start(p.dsn(lost), identity)
+    assert error is None and "No database and no features" in said, "and there it waits"
+    await stop()
+    await p.untouched()
+
+
+def app():
+    import bot
+    return bot
+
+
+async def check_being_killed_while_migrating_a_restored_copy(p):
+    conn = await legacy(p)
+    source, identity = p.made[-1], await conn.fetchval(checks.IDENTITY)
+    await conn.close()
+    before, dump = await p.everything(source), await p.back_up(source, identity)
+    with quiet():
+        old = await recovery.restore(dump, identity)
+    _, approval = await listed(p, recovery.migrate_restored(old, str(HOME)))
+    for target in ("copy", "mark", "migrate", "compare"):
+        known = await p.copies()
+        await killed_at(p, target, "migrate", old, HOME, approval)
+        for left in set(await p.copies()) - set(known):
+            assert (await recovery.marks(p.admin))[left][1].startswith("unfinished"), target
+            assert "not a verified copy" in await refusal(recovery.swap(left, source, identity)), target
+        assert await p.everything(old) == before, target
+    with quiet():
+        assert await recovery.migrate_restored(old, str(HOME), approval), "and the next attempt works"
+
+
+async def check_which_older_backups_can_be_brought_up_to_date(p):
+    async def backed_up(stop, *damage):
+        conn = await legacy(p)
+        with tempfile.TemporaryDirectory() as folder:
+            for f in FILES[:stop]:
+                shutil.copy(f, folder)
+            await migrate_from(pathlib.Path(folder), conn, HOME)
+        for sql in damage:
+            await conn.execute(sql)
+        identity = await conn.fetchval(checks.IDENTITY)
+        await conn.close()
+        return await p.back_up(p.made[-1], identity), identity
+
+    for stop in (1, 3, len(FILES) - 1):
+        with quiet():
+            old = await recovery.restore(*await backed_up(stop))
+        home = str(HOME) if stop == 1 else None
+        # Each of them is missing 006, which gives every server a language.
+        _, approval = await listed(p, recovery.migrate_restored(old, home))
+        with quiet():
+            new = await recovery.migrate_restored(old, home, approval)
+        conn = await asyncpg.connect(p.dsn(new))
+        assert await checks.problems(conn) == [], stop
+        await conn.close()
+    # Migrating repairs nothing: what was unprotected before is found afterwards.
+    with quiet():
+        old = await recovery.restore(*await backed_up(5, "ALTER TABLE fails NO FORCE ROW LEVEL SECURITY"))
+    _, approval = await listed(p, recovery.migrate_restored(old))
+    assert "row security is not forced on fails" in await refusal(recovery.migrate_restored(old, None, approval))
+    # Older means that only the last ones are missing. Anything else is not a version of ours.
+    for damage, why in (("DELETE FROM schema_migrations WHERE name LIKE '003%'", "migration 003_shared_awards.sql is missing"),
+                        ("INSERT INTO schema_migrations (name) VALUES ('009_later.sql')", "009_later.sql is unknown")):
+        assert why in await refusal(recovery.restore(*await backed_up(len(FILES), damage))), damage
 
 
 # ── swapping ──────────────────────────────────────────────────────────────────

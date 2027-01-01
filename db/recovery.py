@@ -2,6 +2,7 @@
 
     python -m db.recovery status
     python -m db.recovery restore DUMP [IDENTITY]     into a new, quarantined database
+    python -m db.recovery migrate COPY [HOME_GUILD] [APPROVED]    a restored one of an older version
     python -m db.recovery swap COPY                   put it in the live one's place
     python -m db.recovery undo PREVIOUS               and back again
     python -m db.recovery discard COPY                delete a quarantined copy
@@ -34,6 +35,8 @@ from db.migrate import migrate
 
 HUB = "template1"       # where to stand while databases are created and renamed
 SERVERS_OWN = ("postgres", "template0", "template1")
+# What a mark begins with. Only a verified copy can take the live one's place.
+VERIFIED, OLDER = "verified against ", "has to be migrated, matches "
 
 
 def step(name):
@@ -60,8 +63,9 @@ async def marks(conn):
     """{database: (identity, quarantine mark or None)}"""
     return {r["datname"]: (r["identity"], r["mark"]) for r in await conn.fetch("""
         SELECT datname, (SELECT system_identifier FROM pg_control_system()) || '/' || d.oid AS identity,
-               (SELECT option_value FROM pg_options_to_table(s.setconfig)
-                WHERE option_name = 'crownle.quarantine') AS mark
+               COALESCE((SELECT option_value FROM pg_options_to_table(s.setconfig)
+                         WHERE option_name = 'crownle.quarantine'),
+                        CASE WHEN NOT datallowconn THEN 'unfinished, and closed to everyone' END) AS mark
         FROM pg_database d LEFT JOIN pg_db_role_setting s ON s.setdatabase = d.oid AND s.setrole = 0
         ORDER BY datname""")}
 
@@ -132,10 +136,12 @@ async def copy(admin, kind, source, like):
     name = new_name(kind)
     await admin.execute(
         f"CREATE DATABASE {quoted(name)} OWNER {quoted(like['owner'])} TEMPLATE {quoted(source)} "
-        f"ENCODING '{like['encoding']}' LC_COLLATE '{like['collate']}' LC_CTYPE '{like['ctype']}'")
+        f"ENCODING '{like['encoding']}' LC_COLLATE '{like['collate']}' LC_CTYPE '{like['ctype']}' "
+        "ALLOW_CONNECTIONS false")      # until it is marked
     try:
         step("mark")
         await mark(admin, name, "unfinished")
+        await admin.execute(f"ALTER DATABASE {quoted(name)} ALLOW_CONNECTIONS true")
         yield name
     except BaseException:
         try:
@@ -146,9 +152,15 @@ async def copy(admin, kind, source, like):
 
 
 async def restore(dump, identity):
-    """Load a backup into a database of its own and prove it. Returns the new name."""
+    """Load a backup into a database of its own and prove it. Returns the new name.
+
+    One of an older version is proved to be what was backed up, and no more than that: its
+    protection is judged after `migrate`, without which it can't take the live one's place.
+    """
     step("identify")
     manifest = identify(dump, identity)
+    ours, theirs = checks.expected_migrations(), manifest["migrations"]
+    older = theirs != ours and theirs == ours[:len(theirs)]
     with tempfile.TemporaryDirectory(dir=pathlib.Path(dump).parent, prefix=".restore-") as work:
         step("read the dump to its end")
         sql = pathlib.Path(work) / "restore.sql"
@@ -164,14 +176,30 @@ async def restore(dump, identity):
                 conn = await connect(name)
                 try:
                     stop_on(await differences(conn, manifest))
-                    stop_on(await as_the_bot(conn, manifest["role"]))
+                    if not older:
+                        stop_on(await as_the_bot(conn, manifest["role"]))
                 finally:
                     await conn.close()
                 step("record")
                 # About the backup. What is corrected in the copy later doesn't change it.
-                await mark(admin, name, f"verified against {manifest['sha256'][:16]} of {manifest['created'][:19]}")
+                await mark(admin, name, (OLDER if older else VERIFIED)
+                           + f"{manifest['sha256'][:16]} of {manifest['created'][:19]}")
     step("done")
     return name
+
+
+async def migrate_restored(name, home=None, approved=""):
+    """Bring a restored copy of an older version up to date, in yet another copy.
+
+    It stays in quarantine. Returns the new name.
+    """
+    async with hub() as admin:
+        text = (await marks(admin)).get(name, (None, None))[1] or ""
+        if not text.startswith(OLDER):
+            raise Failed(f"{name} is not a restored copy of an older version")
+        async with migrated(admin, "restored", name, home, approved) as new:
+            await mark(admin, new, f"{VERIFIED}{text.removeprefix(OLDER)}, then migrated")
+        return new
 
 
 async def swap(name, live, identity):
@@ -182,9 +210,9 @@ async def swap(name, live, identity):
         if live in SERVERS_OWN:
             raise Failed(f"{live} is the server's own database, and may hold more than Crownle")
         known = await marks(admin)
-        if name not in known and (known.get(live, (None, None))[1] or "").startswith("verified "):
+        if name not in known and (known.get(live, (None, None))[1] or "").startswith(VERIFIED):
             return None                                     # an earlier attempt got through
-        if not (known.get(name, (None, None))[1] or "").startswith("verified "):
+        if not (known.get(name, (None, None))[1] or "").startswith(VERIFIED):
             raise Failed(f"{name} is not a verified copy")
         if live in known and known[live] != (identity, None):
             raise Failed(f"{live} is not the database that is in use ({known[live][0]}, {known[live][1]})")
@@ -306,26 +334,37 @@ async def migrate_as_approved(conn, role, home, approved):
     stop_on(await as_the_bot(conn, role))
 
 
+@contextlib.asynccontextmanager
+async def migrated(admin, kind, source, home, approved):
+    """A marked and migrated copy of a database that nobody is connected to. That one is only read."""
+    conn = await connect(source)
+    try:
+        if foreign := await checks.unexpected_objects(conn):
+            raise Failed(f"{source} holds more than Crownle: " + "; ".join(foreign))
+        was = await describe(conn)
+        was["sequences"] = dict.fromkeys(("from", "to"), await sequences(conn))
+    finally:
+        await conn.close()
+    step("copy")
+    async with copy(admin, kind, source, was["database"]) as name:
+        conn = await connect(name)
+        try:
+            stop_on(await differences(conn, was))
+            await migrate_as_approved(conn, was["role"], home, approved)
+        finally:
+            await conn.close()
+        yield name
+
+
 async def upgrade(live, identity, home=None, approved=""):
     """Migrate a copy of the live database. Returns its name and identity; the live one is only read."""
     async with hub() as admin:
-        source = await connect(live)
+        conn = await connect(live)
         try:
-            await checks.guard(source, identity)            # a quarantined one can't get out this way
-            if foreign := await checks.unexpected_objects(source):
-                raise Failed(f"{live} holds more than Crownle: " + "; ".join(foreign))
-            was = await describe(source)
-            was["sequences"] = dict.fromkeys(("from", "to"), await sequences(source))
+            await checks.guard(conn, identity)              # a quarantined one can't get out this way
         finally:
-            await source.close()
-        step("copy")
-        async with copy(admin, "live", live, was["database"]) as name:
-            conn = await connect(name)
-            try:
-                stop_on(await differences(conn, was))
-                await migrate_as_approved(conn, was["role"], home, approved)
-            finally:
-                await conn.close()
+            await conn.close()
+        async with migrated(admin, "live", live, home, approved) as name:
             step("open")
             await admin.execute(f"ALTER DATABASE {quoted(name)} RESET crownle.quarantine")
             return name, (await marks(admin))[name][0]
@@ -339,9 +378,13 @@ async def main(command="status", *args):
                 print(f"{name:45} {number:30} {'quarantined: ' + text if text else ''}"
                       + ("  <- in use" if (name, number) == (live, identity) else ""))
     elif command == "restore":
-        print(f"{await restore(args[0], args[1] if len(args) > 1 else identity)} is verified, and in quarantine.")
+        name = await restore(args[0], args[1] if len(args) > 1 else identity)
+        print(f"{name} holds what was backed up, and is in quarantine.")
+    elif command == "migrate":
+        print(f"{await migrate_restored(*args)} is up to date and verified, and in quarantine.")
     elif command == "swap":
-        print(f"Swapped. The previous database is {await swap(args[0], live, identity)}.")
+        previous = await swap(args[0], live, identity)
+        print(f"Swapped. {f'The previous database is {previous}.' if previous else 'There was no other one to keep.'}")
     elif command == "undo":
         print(f"{live} is back. The restored copy is {await undo(args[0], live, identity)}.")
     elif command == "discard":

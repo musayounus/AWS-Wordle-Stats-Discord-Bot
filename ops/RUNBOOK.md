@@ -135,6 +135,27 @@ quarantine from before its first row. If anything differs, it is deleted again.
 If the whole server was lost, the identity isn't the configured one any more. Then give the identity
 from the last known `release.env` as a second argument.
 
+### A backup of an older version, also of the single-server bot
+
+`restore` proves that the copy is what was backed up, and marks it `has to be migrated`. Such a copy
+can't take the live database's place. Then:
+
+    … python -m db.recovery migrate COPY [HOME SERVER'S ID] [APPROVAL]
+
+This migrates a copy of the copy, with the same approval of every changed row as an upgrade, and then
+makes all the checks the bot makes at its start. The result is verified, and still in quarantine.
+The first copy stays as it was. The home server's ID is only needed for a single-server backup.
+
+It is also the way to see what an upgrade will change **without stopping the bot**: back up, `restore`,
+`migrate`, read the list, `discard` the copies. The approval is the same one the upgrade will ask for.
+
+Two limits:
+- Only backups made by `db.backup` can be restored. The single-server bot's own nightly dumps have no
+  manifest, so nothing can prove that they are complete. Make one with `db.backup` before the first upgrade.
+- The single-server bot could go on with a restored copy of its own version, and has no command for
+  deleting data that would have to be repeated. But it knows nothing of quarantine and checks nothing.
+  Pointing it at a copy is a decision for the owner, by hand, and only before the first upgrade is over.
+
 **Quarantine** is a setting that PostgreSQL keeps with the database, through renames and restarts.
 Only a superuser can change it. The bot checks it on every new connection. If it finds one at
 start, it goes online without any database, and answers every command with "My data is being
@@ -154,7 +175,7 @@ by hand with the owner. Don't remove the mark to get going again.
 
 | If it is interrupted | Result | Then |
 |---|---|---|
-| While creating, loading or comparing | A copy marked `unfinished`, or an empty one without a mark | `discard` it. Drop an empty `crownle_restored_…` by hand |
+| While creating, loading, migrating or comparing | A copy marked `unfinished`. Before it is marked, nobody can connect to it | `discard` it |
 | During the swap | Both names as before | Run `swap` again |
 | After the swap | The restored database has the live name, and is in quarantine | `undo PREVIOUS` to go back |
 

@@ -150,6 +150,9 @@ test_recovery.py
     check_a_lost_connection_or_full_disk
     check_being_killed_at_any_step_of_a_restore
     check_being_killed_at_any_step_of_the_swap
+    check_the_single_server_backup_outlives_its_database
+    check_being_killed_while_migrating_a_restored_copy
+    check_which_older_backups_can_be_brought_up_to_date
     check_what_a_swap_refuses
     check_corrections_after_a_restore
     check_an_older_backup_of_the_same_run
