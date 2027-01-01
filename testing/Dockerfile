@@ -7,4 +7,4 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --quiet --no-cache-dir --root-user-action=ignore -r requirements.txt
 COPY . .
-ENV PYTHONPATH=. PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONPATH=/app:/app/testing/site PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

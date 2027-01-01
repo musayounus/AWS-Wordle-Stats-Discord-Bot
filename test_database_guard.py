@@ -12,14 +12,15 @@ import asyncpg
 
 from testing import database
 from testing.database import (
-    MAX_AGE, Databases, NotDisposable, objections, outside_is_reachable, temporary,
+    MAX_AGE, Databases, NotDisposable, objections, temporary, ways_out,
 )
 
-GOOD = {"version": 170004, "age": 12.0, "token": "t0ken", "databases": None, "roles": None}
+GOOD = {"version": 170004, "age": 12.0, "token": "t0ken", "identity": "77", "databases": None, "roles": None}
 
 
-def why_not(server=None, environ=None, token="t0ken", reachable=False, env_file=False):
-    return objections({**GOOD, **(server or {})}, environ or {"PATH": "/bin"}, token, reachable, env_file)
+def why_not(server=None, environ=None, token="t0ken", identity="77", reachable=(), env_file=False):
+    return objections({**GOOD, **(server or {})}, environ or {"PATH": "/bin"}, token, identity,
+                      reachable, env_file)
 
 
 async def check_each_warning_sign_is_enough_to_refuse():
@@ -34,7 +35,9 @@ async def check_each_warning_sign_is_enough_to_refuse():
         "no token on either side": dict(server={"token": None}, token=None),
         "someone's database": dict(server={"databases": "shop"}),
         "someone's role": dict(server={"roles": "wordleadmin"}),
-        "a way out": dict(reachable=True),
+        "another server": dict(server={"identity": "78"}),
+        "no identity here": dict(identity=None),
+        "a way out": dict(reachable=["the internet"]),
         "a settings file": dict(env_file=True),
         "the bot's token": dict(environ={"DISCORD_BOT_TOKEN": "x"}),
         "a real database address": dict(environ={"RDS_HOST": "x"}),
@@ -44,7 +47,7 @@ async def check_each_warning_sign_is_enough_to_refuse():
 
 
 async def check_this_environment_really_is_closed():
-    assert not outside_is_reachable()
+    assert ways_out() == []
     assert not pathlib.Path(".env").exists()
 
 

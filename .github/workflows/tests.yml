@@ -13,8 +13,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      # The same command as on a developer's computer: new containers, no way out.
-      - run: bash testing/run.sh
+      # The same commands as on a developer's computer. What isolates them is in testing/run.sh.
+      - name: Mandatory checks
+        run: bash testing/run.sh
+      - name: Proof of the isolation
+        if: ${{ !cancelled() }}
+        run: bash testing/check_isolation.sh
       # Fails when a known defect is gone or changes, not because it exists.
       - name: Known defects, still to be fixed (not passes)
         if: ${{ !cancelled() }}

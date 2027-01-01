@@ -2,7 +2,7 @@
 
 The tests drop databases and roles. That is only safe on a server made for the purpose, and
 an address, a setting or a name can't prove that on its own: localhost can be a tunnel to a
-real server. So testing/run.sh starts a new one on a network with no way in or out, and
+real server. So testing/run.sh starts a new one on a network of its own, and
 `require_disposable` refuses to go on unless everything seen from the inside agrees.
 """
 import contextlib
@@ -10,13 +10,17 @@ import os
 import pathlib
 import secrets
 import socket
+import struct
 import time
 from urllib.parse import urlsplit, urlunsplit
 
 import asyncpg
 
+from testing.site import sitecustomize as offline
+
 MAX_AGE = 3600      # seconds since the server's data directory was created
-OUTSIDE = (("1.1.1.1", 443), ("8.8.8.8", 53))
+INTERNET = (("1.1.1.1", 443), ("8.8.8.8", 53))
+HOST_NAMES = ("host.docker.internal", "gateway.docker.internal")
 REAL_SETTINGS = ("DISCORD_BOT_TOKEN", "DATABASE_URL", "RDS_", "AWS_")
 
 
@@ -24,17 +28,45 @@ class NotDisposable(Exception):
     pass
 
 
-def outside_is_reachable():
-    for address in OUTSIDE:
-        try:
-            socket.create_connection(address, timeout=1).close()
-            return True
-        except OSError:
-            pass
-    return False
+def answers(host, port):
+    """True if a machine is there: a refused connection is an answer too."""
+    try:
+        socket.create_connection((host, port), timeout=1).close()
+        return True
+    except ConnectionRefusedError:
+        return True
+    except OSError:
+        return False
 
 
-def objections(server, environ, token, reachable, env_file):
+def gateway():
+    """Where Docker puts the computer itself on a container's network: its first address."""
+    with open("/proc/net/route") as routes:
+        for line in list(routes)[1:]:
+            _, network, _, _, _, _, _, mask, *_ = line.split()
+            if mask != "00000000":
+                return socket.inet_ntoa(struct.pack("<L", int(network, 16) + (1 << 24)))
+
+
+def ways_out():
+    """Everything beyond the test database that this process can reach."""
+    found = []
+    with offline.probing():
+        found += [f"the internet ({host})" for host, port in INTERNET if answers(host, port)]
+        for name in HOST_NAMES:
+            try:
+                socket.getaddrinfo(name, None)
+                found.append(f"this computer ({name})")
+            except OSError:
+                pass
+        host, own = gateway(), {a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None)}
+        database = {a[4][0] for a in socket.getaddrinfo(urlsplit(os.environ["TEST_ADMIN_DSN"]).hostname, None)}
+        if host not in own | database and answers(host, 9):
+            found.append(f"this computer (gateway {host})")
+    return found
+
+
+def objections(server, environ, token, identity, reachable, env_file):
     """Every reason not to trust this server and this process with a DROP statement."""
     found = []
     if server["version"] // 10000 != 17:
@@ -43,12 +75,14 @@ def objections(server, environ, token, reachable, env_file):
         found.append(f"its data directory was created {server['age']:.0f} seconds ago")
     if not token or server["token"] != token:
         found.append("it was not started for this run")
+    if not identity or server["identity"] != identity:
+        found.append("it is not the server this run started")
     if server["databases"]:
         found.append(f"it already holds {server['databases']}")
     if server["roles"]:
         found.append(f"it already has the roles {server['roles']}")
     if reachable:
-        found.append("this process can reach the internet")
+        found.append("this process can reach " + ", ".join(reachable))
     if env_file:
         found.append("there is a .env file here")
     found += [f"{name} is set" for name in sorted(environ) if name.startswith(REAL_SETTINGS)]
@@ -58,6 +92,7 @@ def objections(server, environ, token, reachable, env_file):
 async def inspect(conn):
     return {
         "version": await conn.fetchval("SELECT current_setting('server_version_num')::int"),
+        "identity": await conn.fetchval("SELECT system_identifier::text FROM pg_control_system()"),
         # The upper half of the system identifier is the moment initdb ran. It can't be set.
         "age": time.time() - await conn.fetchval(
             "SELECT (system_identifier >> 32) FROM pg_control_system()"),
@@ -74,7 +109,7 @@ async def inspect(conn):
 async def require_disposable(conn):
     found = objections(
         await inspect(conn), os.environ, os.environ.get("CROWNLE_TEST_RUN"),
-        outside_is_reachable(), pathlib.Path(".env").exists())
+        os.environ.get("CROWNLE_TEST_SERVER"), ways_out(), pathlib.Path(".env").exists())
     if found:
         raise NotDisposable("Refusing to touch this database server: " + "; ".join(found)
                             + ". Use testing/run.sh.")

@@ -3,11 +3,16 @@
 #
 #   testing/run.sh              every mandatory check
 #   testing/run.sh -- CMD...    CMD in the same environment, e.g. python known_defects.py
+#   testing/run.sh --files      only list the files the containers would get
 #
-# Isolation is structural. Each run gets its own Docker network with no route out and no
-# published port, and its own PostgreSQL 17 that lives in memory. The code comes from a Git
-# tree, so ignored files such as .env never leave the computer. testing/database.py checks
-# all of this again from the inside before it drops or creates anything.
+# What keeps a test away from anything real:
+#   - A new PostgreSQL 17 per part, in memory, with no published port.
+#   - A Docker network of its own. --internal removes the route to the internet, but on its
+#     own still leaves this computer reachable at the gateway address, so the gateway is
+#     removed too (gateway mode "isolated"). Docker without that mode can't run the tests.
+#   - Only files Git tracks, and of those only the code. A new file has to be staged first.
+# testing/database.py checks the network and the server again from the inside, before it
+# creates or drops anything, and testing/site refuses connections to any other address.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
@@ -16,10 +21,19 @@ PARALLEL=${PARALLEL:-4}
 RUN=crownle-test-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
 LOGS=$(mktemp -d)
 
-# What a commit of the working copy would hold, without touching the real index.
+# The tracked files as they are in the working copy, without touching the real index.
+CODE=(bot.py config.py requirements.txt aws cogs db ops testing utils known_defects.py ':(glob)test_*.py')
 index=$(git rev-parse --absolute-git-dir)/$RUN.index
-TREE=$(GIT_INDEX_FILE=$index git -c core.safecrlf=false add -A && GIT_INDEX_FILE=$index git write-tree)
+cp "$(git rev-parse --git-path index)" "$index"
+TREE=$(GIT_INDEX_FILE=$index git -c core.safecrlf=false add -u && GIT_INDEX_FILE=$index git write-tree)
 rm -f "$index"
+if [ "${1:-}" = "--files" ]; then
+    git archive "$TREE" -- "${CODE[@]}" | tar -t | grep -v '/$'
+    rm -rf "$LOGS"
+    exit
+fi
+left_out=$(git ls-files -o --exclude-standard -- "${CODE[@]}")
+[ -z "$left_out" ] || echo "not included, because Git doesn't track them:" $left_out
 
 cleanup() {
     for kind in container network; do
@@ -31,25 +45,31 @@ cleanup() {
 }
 trap cleanup EXIT
 
-git archive "$TREE" | docker build -q -t "$RUN" -f testing/Dockerfile - >/dev/null
-echo "code: tree $TREE ($(git rev-parse --short HEAD)$(git diff --quiet HEAD -- && [ -z "$(git ls-files -o --exclude-standard)" ] || echo ' plus uncommitted changes'))"
+git archive "$TREE" -- "${CODE[@]}" | docker build -q -t "$RUN" -f testing/Dockerfile - >/dev/null
+echo "code: tree $TREE ($(git rev-parse --short HEAD)$(git diff --quiet HEAD -- || echo ' plus uncommitted changes'))"
 
 # isolated NAME CMD...   one command with a database and a network of its own
 isolated() {
-    local name=$RUN-$1 token; shift
+    local name=$RUN-$1 token server; shift
     token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-    docker network create --internal --label "run=$RUN" "$name" >/dev/null
+    docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated \
+        --label "run=$RUN" "$name" >/dev/null || return 1
     docker run -d --name "$name-db" --label "run=$RUN" --network "$name" --network-alias db \
         --tmpfs /var/lib/postgresql/data -e POSTGRES_PASSWORD=synthetic \
-        postgres:17 -c "crownle.test_run=$token" -c fsync=off >/dev/null
+        postgres:17 -c "crownle.test_run=$token" -c fsync=off >/dev/null || return 1
     for _ in $(seq 120); do
         docker exec "$name-db" pg_isready -q -h 127.0.0.1 -U postgres && break
         sleep 0.25
     done
-    echo "network: internal=$(docker network inspect -f '{{.Internal}}' "$name"), published ports: $(docker port "$name-db" | wc -l)"
+    # Asked inside the container itself, so the tests can tell it from any other server.
+    server=$(docker exec "$name-db" psql -h 127.0.0.1 -U postgres -Atc \
+        'SELECT system_identifier FROM pg_control_system()') || return 1
+    echo "network: $(docker network inspect -f \
+        'internal={{.Internal}}, gateway mode {{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' \
+        "$name"), published ports: $(docker port "$name-db" | wc -l), server $server"
     docker run --rm --label "run=$RUN" --network "$name" \
         -e TEST_ADMIN_DSN=postgres://postgres:synthetic@db:5432/postgres \
-        -e "CROWNLE_TEST_RUN=$token" -e "CROWNLE_TEST_NOW=${NOW:-}" \
+        -e "CROWNLE_TEST_RUN=$token" -e "CROWNLE_TEST_SERVER=$server" -e "CROWNLE_TEST_NOW=${NOW:-}" \
         "$RUN" "$@"
 }
 
