@@ -43,6 +43,7 @@ A, B, HOME = 111, 222, 999
 SAM, ALEX, KIM = (100000000000000001, 100000000000000002, 100000000000000003)
 NOW = doubles.NOW.replace(hour=0, minute=5)
 TODAY = (NOW.date() - datetime.date(2021, 6, 19)).days
+YEAR_END = (datetime.date(2026, 12, 31) - datetime.date(2021, 6, 19)).days     # some fixtures end here
 _ids = iter(range(10_000, 99_999))
 
 
@@ -131,7 +132,7 @@ class World:
         try:
             self.dbs = await self.stack.enter_async_context(Databases())
             self.stack.enter_context(doubles.clock_at(doubles.NOW))
-            self.internet = self.stack.enter_context(doubles.no_internet(TODAY))
+            self.internet = self.stack.enter_context(doubles.no_internet(max(TODAY, YEAR_END)))
             await self.open()
         except BaseException:
             await self.stack.aclose()
@@ -212,6 +213,12 @@ def first_day_posts():
         if NOW.month == 1:
             posts.append("year awards")
     return posts
+
+
+async def deliver(w, message):
+    """A message from a fixed day, handled on that day, whatever day the rest pretends it is."""
+    with doubles.clock_at(message.created_at):
+        await w.events.on_message(message)
 
 
 # ── tests ─────────────────────────────────────────────────────────────────────
@@ -495,7 +502,7 @@ async def check_awards_follow_the_puzzle_not_the_clock(w):
             await c.executemany(
                 "INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES ($1, 'Sam', $2, $3, 4)",
                 [(SAM, k, wordle_date_for_number(k)) for k in range(last - 29, last)])
-        await w.events.on_message(summary(
+        await deliver(w, summary(
             g, ch, [f"👑 3/6: <@{SAM}>"], 30, wall("Asia/Karachi", last + 1, 0, 5), wall("Asia/Riyadh", last, 15)))
         async with w.pool.acquire() as c:
             won = await c.fetch("SELECT year, month, games_played FROM monthly_winners")
@@ -518,7 +525,7 @@ async def check_ties_share_every_award(w):
             await c.executemany(
                 "INSERT INTO uncontended_crowns (user_id, username, wordle_number, date) VALUES ($1, 'x', $2, $3)",
                 [(uid, k, wordle_date_for_number(k)) for uid, k in ((SAM, first), (ALEX, first + 1))])
-        await w.events.on_message(summary(
+        await deliver(w, summary(
             g, ch, [f"👑 3/6: <@{SAM}> <@{ALEX}>"], 92, wall("Asia/Riyadh", last + 1, 0, 5),
             wall("Asia/Riyadh", last, 15)))
         async with w.pool.acquire() as c:
@@ -697,8 +704,8 @@ async def check_the_daily_post_tells_what_happened(w):
         for i in range(11):
             best, other = (ALEX, SAM) if i == 10 else (SAM, ALEX)
             ch.sent.clear()
-            await w.events.on_message(summary(g, ch, [f"👑 4/6: <@{best}>", f"5/6: <@{other}>"], i + 1,
-                                              wall("Asia/Riyadh", first + i + 1, 0, 5)))
+            await deliver(w, summary(g, ch, [f"👑 4/6: <@{best}>", f"5/6: <@{other}>"], i + 1,
+                                     wall("Asia/Riyadh", first + i + 1, 0, 5)))
             said.append("\n".join(m if isinstance(m, str) else str(m.title) + "\n".join(f.value for f in m.fields)
                                   for m in ch.sent))
         return said
@@ -736,9 +743,11 @@ async def check_each_server_speaks_its_own_language(w):
                      for uid, name, n in ((SAM, "Sam", 3), (ALEX, "Alex", 4)) for k in range(first, last)])
 
     # Both at once, as when midnight reaches them.
-    await asyncio.gather(*(asyncio.create_task(w.events.on_message(summary(
-        guild, channel, [f"👑 3/6: <@{SAM}>", f"4/6: <@{ALEX}>"], 92, wall("Asia/Riyadh", last + 1, 0, 5),
-        wall("Asia/Riyadh", last, 15)))) for guild, channel in ((g, ch), english)))
+    midnight = wall("Asia/Riyadh", last + 1, 0, 5)
+    with doubles.clock_at(midnight):
+        await asyncio.gather(*(asyncio.create_task(w.events.on_message(summary(
+            guild, channel, [f"👑 3/6: <@{SAM}>", f"4/6: <@{ALEX}>"], 92, midnight,
+            wall("Asia/Riyadh", last, 15)))) for guild, channel in ((g, ch), english)))
 
     def words(channel):
         return "\n".join(m if isinstance(m, str) else "\n".join(
