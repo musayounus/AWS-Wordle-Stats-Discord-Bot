@@ -60,10 +60,12 @@ def old_one(m, first):
 async def plays(m, database, number):
     """A result that the version in use stores."""
     conn = await asyncpg.connect(m.dsn(database))
-    await conn.execute("SELECT set_config('app.guild_id', '999', false)")
-    await conn.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
-                       "VALUES (1, 'Sam', $1, '2026-09-01', 2)", number)
-    await conn.close()
+    try:
+        await conn.execute("SELECT set_config('app.guild_id', '999', false)")
+        await conn.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
+                           "VALUES (1, 'Sam', $1, '2026-09-01', 2)", number)
+    finally:
+        await conn.close()
 
 
 async def has(m, database, number):
@@ -198,6 +200,7 @@ esac
         assert status == 0 and await has(m, m.in_use()["RDS_DBNAME"], 1990 + first), out
     # Whoever doesn't look, and just runs the upgrade again, gets there too.
     (m.root / "bin/mv").write_text("#!/bin/bash\nkill -9 0\n")
+    (m.root / "bin/mv").chmod(0o755)
     subprocess.run(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(), start_new_session=True, capture_output=True)
     assert CLOSED in await refusal(plays(m, m.in_use()["RDS_DBNAME"], 1992))
     (m.root / "bin/mv").unlink()
