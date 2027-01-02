@@ -10,6 +10,7 @@ servers, buckets, accounts and people are left out on purpose.
 | `/opt/crownle/repo` | A clone, only used to fetch versions | everyone |
 | `/opt/crownle/releases/<time>-<commit>/` | One version: code, its own packages in `venv/`, and `release.env` | everyone |
 | `/opt/crownle/current` | Link to the version in use | everyone |
+| `/opt/crownle/in-use` | The script's own record of the same, and of a switch that isn't finished. Never edit it to get going again | everyone |
 | `current/release.env` | `RDS_DBNAME`, `DATABASE_IDENTITY`, `CROWNLE_REVISION` | everyone |
 | `/etc/crownle/bot.env` | Discord token, database server, where its password is kept | root |
 | `/etc/crownle/backup.env` | `BACKUP_BUCKET`, `AWS_REGION` | root |
@@ -76,7 +77,7 @@ The script asks systemd, and never reads a log: `crownle.service` counts as runn
 reported that it is connected, has caught up, and can store a result. Rotating, emptying or losing the
 log changes nothing.
 
-Once the bot is stopped, Ctrl+C is ignored. It ends by itself within a few minutes, always with one of these:
+Once the bot is stopped, Ctrl+C is ignored. It normally ends by itself within a few minutes, with one of these:
 
 | It ends with | Meaning | Then |
 |---|---|---|
@@ -84,7 +85,7 @@ Once the bot is stopped, Ctrl+C is ignored. It ends by itself within a few minut
 | status 1, `Nothing has changed`, or a reason before `== build` | The bot was never stopped | |
 | status 1, `running again` | It failed before the point of no return. The old version is back, on its own database with everything that was in it | Read the reason above it. After `has changed since it was copied`, `somebody is connected` or a `timeout`, find out who started or used it, and run the upgrade again: it takes the new results along |
 | status 3, `live but not healthy` | It failed after the point of no return. **Don't start the old version** | See below |
-| status 4, `IT MAY NOT STORE ANYTHING` | It failed before the point of no return, and the old database couldn't be opened again. The old version may be running, but every result is refused | Run `ops/upgrade.sh --reopen`. Then restart the service |
+| status 4, `NO BOT IS RUNNING` | It failed before the point of no return, and the old database couldn't be opened again. The old version is not started, because it would look as if it worked and lose every result | Find out why, run `ops/upgrade.sh --reopen`, then start the service |
 | status 4, `IT DID NOT COME UP` | It failed before the point of no return, and the old version doesn't start either. **There may be no bot running** | `systemctl status` and the log of the service it names |
 | no answer, for example after a power cut | `readlink /opt/crownle/current` tells which version is live. The bot may be stopped | Start that one with `systemctl start crownle`. If there is no `current` yet, the previous service. Never both. The power may have gone in the moment between closing and switching, so run `ops/upgrade.sh --reopen` first: it does nothing if the database is open. Crownle refuses to start with a closed database and says `crownle_closed`. **The previous single-server bot doesn't check that:** it would start, and fail to store every result |
 
@@ -100,17 +101,19 @@ means deciding to lose every result since the switch. No script does that, and t
 results until somebody opens it again.
 
 **Opening a closed database:** `ops/upgrade.sh --reopen`, and before the first upgrade is over the same with
-`OLD_SERVICE=…`. It opens only the database of the version that `current` names, or the one in
-`/opt/crownle/release.env` if there is no `current` yet. It refuses while an upgrade is running, and starts nothing.
+`OLD_SERVICE=…`. It works only if the script's record says that an upgrade was cut off after closing and before
+switching. It refuses while an upgrade is running, and starts nothing.
 
-**If `current` is missing or isn't a link,** the script refuses to do anything once `crownle.service` has been enabled,
-which happens right after the first switch. The database from before the first upgrade is out of date by then and must
-stay closed. Find the version that was in use, normally the newest folder in `releases/` whose database has the latest
-results, and point `current` at it by hand.
+**If it says that `current` and `in-use` don't agree, or that the database is closed:** somebody changed or lost the
+link. The bot isn't touched. Don't change `in-use` to make it go on. The version whose database has the latest results
+is the right one, normally the one that `in-use` names as `release`: look with `db.recovery status` and in both databases,
+and point `current` at it. Only if `in-use` itself is lost does it have to be written again, with the same care:
+`release=<folder>` and `next=`.
 
-Closed means: every table has a trigger `crownle_closed` that refuses changes, for everybody. It can still be read,
-nothing else on the server is touched, and opening it leaves no trace. Only exactly these triggers and their
-function are removed: if there is another function of that name, or something else uses it, it stops with an error.
+Closed means: each of Crownle's tables has a trigger `crownle_closed` that refuses changes, for everybody. It can still be read,
+nothing else on the server is touched, and opening it leaves no trace. Only these triggers and their
+function are removed. It compares the function's text, and each trigger's name, table and events. If there is another
+function of that name, or something else uses it, it stops with an error.
 
 **Changes to the data.** If the migration changes anything that was there, it stops before that
 version is started, and says how many rows per table and where the list is. The list,

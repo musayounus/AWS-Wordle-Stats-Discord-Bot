@@ -81,7 +81,8 @@ async def check_commands_to_systemd_that_go_wrong(m):
     (m.root / "bin/sync").unlink()
 
     # The first time there are two services, which makes it easier to end up with both.
-    (m.app / "current").unlink()
+    m.forget()
+    await recovery.reopen(m.live, m.identity)
     m.systemctl("stop", NEW)
     m.uses(m.live, m.identity)
     for faults, status_, units, reboot in (
@@ -95,7 +96,7 @@ async def check_commands_to_systemd_that_go_wrong(m):
         m.faults(*faults)
         status, out = m.upgrade("origin/main", OLD_SERVICE=OLD)
         assert status == status_ and (m.unit(OLD), m.unit(NEW)) == units and m.after_a_reboot() == reboot, (faults, status, out)
-    (m.app / "current").unlink()
+    m.forget()
     m.faults()
     m.systemctl("disable", NEW)
     status, out = m.upgrade("origin/main", OLD_SERVICE="wordel-bot.service")

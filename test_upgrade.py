@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 import asyncpg
 
@@ -162,6 +163,7 @@ class Machine(Place):
 
     async def __aenter__(self):
         await super().__aenter__()
+        self.ended = None
         self.root = pathlib.Path(tempfile.mkdtemp())
         self.state, self.log = self.root / "state", self.root / "bot.log"
         for folder in ("state", "bin", "app/releases", "backups"):
@@ -221,8 +223,11 @@ class Machine(Place):
 
     def upgrade(self, *args, **options):
         """(exit status, output)"""
+        while int(time.time()) == self.ended:               # a release's folder is named by the second
+            time.sleep(0.05)
         done = subprocess.run(["bash", "ops/upgrade.sh", *map(str, args)], env=self.env(**options),
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=200)
+        self.ended = int(time.time())
         return done.returncode, done.stdout
 
     def calls(self, clear=False):
@@ -255,6 +260,12 @@ class Machine(Place):
     def current(self):
         link = self.app / "current"
         return pathlib.Path(os.readlink(link)) if link.is_symlink() else None
+
+    def forget(self):
+        """As if there had never been an upgrade."""
+        for name in ("current", "in-use"):
+            (self.app / name).unlink(missing_ok=True)
+        self.systemctl("disable", NEW)
 
     def in_use(self):
         return dict(line.split("=", 1) for line in (self.current() / "release.env").read_text().splitlines())

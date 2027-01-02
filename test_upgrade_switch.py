@@ -16,6 +16,10 @@ from test_recovery import quiet, refusal
 from test_upgrade import NEW, OLD, SUDO, Machine
 
 CLOSED = "stores nothing any more"
+# A stand-in for mv, which the script also uses for its record.
+AT_THE_SWITCH = """#!/bin/bash
+[[ "${@: -1}" == */current ]] || exec /bin/mv "$@"
+"""
 # Takes the place of `python -m db.recovery close`. While it has the database locked, the old
 # version is started and somebody stores a result, which then waits for the lock. Then this happens:
 DRIVER = """
@@ -121,7 +125,7 @@ async def check_a_write_that_waits_during_the_switch(m):
         for what, status in (("killed before it is closed", 1), ("killed after it is closed", 1), ("the second stop fails", 3),
                              ("the writer dies", 0), ("", 0)):
             if first and m.current():
-                (m.app / "current").unlink()                # as if it were the first upgrade again
+                m.forget()                                  # as if it were the first upgrade again
                 m.systemctl("enable", OLD)
                 m.systemctl("disable", NEW)
                 with quiet():
@@ -165,7 +169,7 @@ async def check_a_switch_that_fails_changes_nothing(m):
     for first in (True, False):
         unit, options, database = old_one(m, first)
         was = m.current()
-        (m.root / "bin/mv").write_text("#!/bin/bash\nexit 1\n")
+        (m.root / "bin/mv").write_text(AT_THE_SWITCH + "exit 1\n")
         (m.root / "bin/mv").chmod(0o755)
         status, out = m.upgrade("origin/main", **options)
         assert status == 1 and "== switch" in out and "running again" in out, out
@@ -177,13 +181,13 @@ async def check_a_switch_that_fails_changes_nothing(m):
 
 
 async def check_after_the_switch_the_link_decides_nothing(m):
-    """The new version stored a result, then it broke, and somebody had changed `current`."""
+    """The new version can't be started, and by then somebody has changed `current`."""
     m.uses(m.live, m.identity)
     for first in (True, False):
         unit, options, database = old_one(m, first)
         was = m.current()
         # It is there, and then it is as it was before.
-        (m.root / "bin/mv").write_text(f"#!/bin/bash\n/bin/mv \"$@\" && rm '{m.app}/current'\n"
+        (m.root / "bin/mv").write_text(AT_THE_SWITCH + f"/bin/mv \"$@\" && rm '{m.app}/current'\n"
                                        + (f"ln -s '{was}' '{m.app}/current'\n" if was else ""))
         (m.root / "bin/mv").chmod(0o755)
         m.faults(f"start {NEW}=refused")
@@ -220,11 +224,54 @@ async def check_a_lost_link_is_not_a_first_upgrade(m):
     assert m.upgrade("origin/main")[0] == 0
 
 
+async def check_a_link_that_was_put_back_is_noticed(m):
+    """The newest results are in B, and `current` names A again. Nothing may be opened or copied from A."""
+    m.uses(m.live, m.identity)
+    assert m.upgrade("origin/main", OLD_SERVICE=OLD)[0] == 0
+    a, a_database = m.current(), m.in_use()["RDS_DBNAME"]
+    assert m.upgrade("origin/main")[0] == 0
+    b, b_database, link, record = m.current(), m.in_use()["RDS_DBNAME"], m.app / "current", m.app / "in-use"
+    await plays(m, b_database, 1978)
+    said, before = record.read_text(), (await m.everything(a_database), await m.everything(b_database))
+    m.calls(clear=True)
+
+    async def refused(why, *options):
+        for command in ("origin/main", "--reopen"):
+            for more in options or ({},):
+                status, out = m.upgrade(command, **more)
+                assert status == 1 and (why in out or command == "--reopen" and "nothing to open" in out), (why, command, out)
+        assert m.calls() == [] and m.unit(NEW) == "active", "the bot never noticed"
+        assert CLOSED in await refusal(plays(m, a_database, 1979))
+        assert (await m.everything(a_database), await m.everything(b_database)) == before
+
+    link.unlink()
+    link.symlink_to(a)
+    await refused("in-use says")
+    record.unlink()                                         # without a record nothing is certain
+    await refused("in-use says")
+    record.write_text(f"release={a}\nnext=\n")              # both are wrong: then the database tells
+    await refused("another database has taken its place")
+    # The link is lost, and the service was enabled once but isn't now.
+    record.write_text(said)
+    link.unlink()
+    m.systemctl("disable", NEW)
+    m.calls(clear=True)
+    await refused("doesn't say which version is in use", {}, {"OLD_SERVICE": OLD})
+    link.symlink_to(b)
+    status, out = m.upgrade("origin/main")
+    assert status == 0 and await has(m, m.in_use()["RDS_DBNAME"], 1978), out
+    # Cut off after the switch, before that was recorded: the link is right, and nothing is opened.
+    record.write_text(f"release={b}\nnext={m.current()}\n")
+    assert "nothing to open" in m.upgrade("--reopen")[1]
+    status, out = m.upgrade("origin/main")
+    assert status == 0 and await has(m, m.in_use()["RDS_DBNAME"], 1978), out
+
+
 async def check_repairing_a_first_upgrade_that_ended_after_the_switch(m):
     """The repair is an ordinary upgrade. It must not leave a bot that is gone after a reboot."""
     for fault in (f"stop {OLD}=refused", f"enable {NEW}=refused"):
         if m.current():
-            (m.app / "current").unlink()
+            m.forget()
             m.systemctl("stop", NEW)
             m.systemctl("disable", NEW)
             await recovery.reopen(m.live, m.identity)
@@ -232,7 +279,7 @@ async def check_repairing_a_first_upgrade_that_ended_after_the_switch(m):
         m.systemctl("start", OLD)
         m.systemctl("enable", OLD)
         m.faults()
-        (m.root / "bin/mv").write_text(f"#!/bin/bash\necho '{fault}' > {m.state}/faults\nexec /bin/mv \"$@\"\n")
+        (m.root / "bin/mv").write_text(AT_THE_SWITCH + f"echo '{fault}' > {m.state}/faults\nexec /bin/mv \"$@\"\n")
         (m.root / "bin/mv").chmod(0o755)
         status, out = m.upgrade("origin/main", OLD_SERVICE=OLD)
         assert status == 3 and m.current() and CLOSED in await refusal(plays(m, m.live, 1980)), (fault, out)
@@ -253,9 +300,9 @@ async def check_opening_it_by_hand_waits_for_no_upgrade(m):
     assert status == 1 and "another upgrade is running" in out, out
     process.stdout.read()
     assert process.wait(60) == 0
-    # Afterwards it is about the database in use, and leaves the one that was given up closed.
+    # Afterwards there is nothing to open, and the one that was given up stays closed.
     status, out = m.upgrade("--reopen")
-    assert status == 0 and m.in_use()["RDS_DBNAME"] + " is open" in out, out
+    assert status == 1 and "nothing to open" in out, out
     assert CLOSED in await refusal(plays(m, m.live, 1975)) and m.unit(NEW) == "active"
 
 
@@ -266,7 +313,7 @@ async def check_a_power_cut_between_closing_and_switching(m):
         unit, options, database = old_one(m, first)
         identity = m.identity if first else m.in_use()["DATABASE_IDENTITY"]
         was, before = m.current(), await m.everything(database)
-        (m.root / "bin/mv").write_text("#!/bin/bash\nkill -9 0\n")          # everything the script started, and itself
+        (m.root / "bin/mv").write_text(AT_THE_SWITCH + "kill -9 0\n")          # everything the script started, and itself
         (m.root / "bin/mv").chmod(0o755)
         process = subprocess.run(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(**options), start_new_session=True,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -291,10 +338,10 @@ esac
 """ + f'exec bash {m.root}/bin/real-sudo "$@"\n')
         (m.root / "bin/real-sudo").write_text(SUDO)
         status, out = m.upgrade("origin/main", CROWNLE_WAIT="10", **options)
-        assert status == 4 and "IT MAY NOT STORE ANYTHING" in out and "running again" not in out and m.current() == was, out
+        assert status == 4 and "NO BOT IS RUNNING" in out and m.unit(unit) in ("inactive", "failed") and "running again" not in out and m.current() == was, out
         # And if it is closed from the time before, and can't be opened at the start of the next attempt.
         status, out = m.upgrade("origin/main", CROWNLE_WAIT="10", **options)
-        assert status == 4 and "IT MAY NOT STORE ANYTHING" in out and "== migrate" not in out, out
+        assert status == 4 and "NO BOT IS RUNNING" in out and m.unit(unit) in ("inactive", "failed") and "== migrate" not in out, out
         (m.root / "bin/sudo").write_text(SUDO)
         (m.state / "closing").unlink()
         with quiet():
@@ -302,7 +349,7 @@ esac
         status, out = m.upgrade("origin/main", **options)
         assert status == 0 and await has(m, m.in_use()["RDS_DBNAME"], 1990 + first), out
     # Whoever doesn't look, and just runs the upgrade again, gets there too.
-    (m.root / "bin/mv").write_text("#!/bin/bash\nkill -9 0\n")
+    (m.root / "bin/mv").write_text(AT_THE_SWITCH + "kill -9 0\n")
     (m.root / "bin/mv").chmod(0o755)
     subprocess.run(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(), start_new_session=True, capture_output=True)
     assert CLOSED in await refusal(plays(m, m.in_use()["RDS_DBNAME"], 1992))

@@ -29,6 +29,14 @@ OLD_SERVICE=${OLD_SERVICE:-$SERVICE}        # differs the first time only
 
 exec 9> "$ROOT/upgrade.lock"
 flock -n 9 || { echo "another upgrade is running"; exit 1; }
+# `current` can be lost, or put back by mistake. So the script keeps its own record of the version in
+# use, and of the next one from just before the old database is closed until the switch is done.
+record() {
+    printf 'release=%s\nnext=%s\n' "$1" "${2:-}" > "$ROOT/in-use~"
+    sync "$ROOT/in-use~" && mv -T "$ROOT/in-use~" "$ROOT/in-use" && sync -f "$ROOT"
+}
+recorded=$(sed -n 's/^release=//p' "$ROOT/in-use" 2>/dev/null || true)
+next=$(sed -n 's/^next=//p' "$ROOT/in-use" 2>/dev/null || true)
 old=
 if [ -L "$ROOT/current" ]; then
     old=$(readlink "$ROOT/current")
@@ -36,13 +44,21 @@ if [ -L "$ROOT/current" ]; then
         echo "$SERVICE has taken over already. Leave out OLD_SERVICE: $OLD_SERVICE must never run again."
         exit 1
     fi
+    # The next one, if it was cut off after the switch and before that was recorded.
+    if [ -z "$old" ] || { [ "$old" != "$recorded" ] && [ "$old" != "$next" ]; }; then
+        echo "$ROOT/current names ${old:-nothing}, but $ROOT/in-use says ${recorded:-nothing}. See ops/RUNBOOK.md."
+        exit 1
+    fi
 # Without the link this may be the first upgrade, or the link was lost. Then the first database is
-# an old one that must stay closed. So it has to be said, and $SERVICE must never have been enabled.
-elif [ -e "$ROOT/current" ] || [ "$OLD_SERVICE" = "$SERVICE" ] ||
+# an old one that must stay closed.
+elif [ -e "$ROOT/current" ] || [ -n "$recorded" ] || [ "$OLD_SERVICE" = "$SERVICE" ] ||
         [ "$(systemctl is-enabled "$SERVICE" 2>/dev/null)" != disabled ]; then
     echo "$ROOT/current doesn't say which version is in use, and this isn't a first upgrade with OLD_SERVICE. See ops/RUNBOOK.md."
     exit 1
 fi
+# The last attempt may have closed the database and not have switched. Only then may it be opened.
+cut_off=
+[ -z "$next" ] || [ "$old" != "$recorded" ] || cut_off=yes
 # RDS_DBNAME and DATABASE_IDENTITY of the database in use, and CROWNLE_REVISION of the version
 # that uses it. Nobody has to know that one the first time.
 unset RDS_DBNAME DATABASE_IDENTITY CROWNLE_REVISION
@@ -58,8 +74,10 @@ as_postgres() {
 # ops/upgrade.sh --reopen: the version in use finds its database closed, after a power cut for
 # example. It only opens the one that `current` names, and never during an upgrade.
 if [ "$REF" = --reopen ]; then
+    [ -n "$cut_off" ] || { echo "No upgrade was cut off before its switch, so there is nothing to open."; exit 1; }
     new=${old:-$(ls -d "$ROOT"/releases/*/ | tail -1)}      # whose tools to use
     as_postgres db.recovery reopen
+    record "$old"
     echo "$RDS_DBNAME is open. Nothing was started."
     exit 0
 fi
@@ -121,15 +139,18 @@ finish() {
     case $side in
     building)
         rm -rf "$new"
-        echo "!! Could not build $sha. Nothing has changed."
+        echo "!! Stopped before the bot was. Nothing has changed."
         exit 1 ;;
     old)
         echo "!! Going back to the previous version, on its own database."
         sudo systemctl stop "$CHECK"
-        if [ -n "$closing" ] && ! as_postgres db.recovery reopen; then
-            start "$OLD_SERVICE"
-            echo "!! IT MAY NOT STORE ANYTHING: $RDS_DBNAME could not be opened again. Look at it now: see ops/RUNBOOK.md."
-            exit 4
+        if [ -n "$closing" ]; then
+            if ! as_postgres db.recovery reopen; then
+                # It would look as if it worked, and lose every result.
+                echo "!! NO BOT IS RUNNING: $RDS_DBNAME could not be opened again. Look at it now: see ops/RUNBOOK.md."
+                exit 4
+            fi
+            record "$old"
         fi
         [ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl enable -q "$OLD_SERVICE"
         if start "$OLD_SERVICE"; then
@@ -151,6 +172,8 @@ git archive "$sha" | tar -x -C "$new"
 "$new/venv/bin/python" -m pip install -q --disable-pip-version-check --require-hashes -r "$new/requirements.txt"
 "$new/venv/bin/python" -m pip check -q
 "$new/venv/bin/python" -m compileall -q "$new"/{bot,config}.py "$new"/{aws,cogs,db,utils}
+# Closed, and not by an attempt that was cut off: then it was given up, and another one is in use.
+[ -n "$cut_off" ] || as_postgres db.recovery is-open
 
 # From here on it can't be interrupted. bash can't be trusted to clean up after Ctrl+C, and it
 # takes a few minutes at most: it ends with one version running, or with an explanation.
@@ -158,9 +181,12 @@ trap '' HUP INT TERM
 side=old
 echo "== stop and back up (from here on, Ctrl+C is ignored)"
 stop "$OLD_SERVICE"
-closing=yes                         # if the last attempt was cut off just before its switch: see below
-as_postgres db.recovery reopen
-closing=
+if [ -n "$cut_off" ]; then
+    closing=yes
+    as_postgres db.recovery reopen
+    record "$old"
+    closing=
+fi
 as_postgres db.backup "$BACKUPS"
 
 echo "== migrate a copy"
@@ -177,6 +203,7 @@ sync -f "$ROOT"
 # The old version may have been started meanwhile, and have stored results that the copy lacks. That
 # it isn't running now wouldn't show it, so the database is compared with what was copied. In the
 # same moment it is closed: from then on it stores nothing, whoever starts what, until `reopen`.
+record "$old" "$new"
 closing=yes
 as_postgres db.recovery close "$copied"
 
@@ -185,6 +212,7 @@ side=switching
 mv -T "$ROOT/next" "$ROOT/current"
 side=new
 sync -f "$ROOT"                     # before the first result, so that a power cut can't undo it
+record "$new"
 sudo systemctl enable -q "$SERVICE"         # before anything that can fail, so that a repair needn't think of it
 stop "$OLD_SERVICE"                 # if it was started in the last moment: it is still the old version
 echo "== start"

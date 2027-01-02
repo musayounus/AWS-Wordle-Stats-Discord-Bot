@@ -240,6 +240,7 @@ test_upgrade_switch.py
     check_a_switch_that_fails_changes_nothing
     check_after_the_switch_the_link_decides_nothing
     check_a_lost_link_is_not_a_first_upgrade
+    check_a_link_that_was_put_back_is_noticed
     check_repairing_a_first_upgrade_that_ended_after_the_switch
     check_opening_it_by_hand_waits_for_no_upgrade
     check_a_power_cut_between_closing_and_switching

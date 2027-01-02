@@ -8,6 +8,7 @@
     python -m db.recovery discard COPY                delete a quarantined copy
     python -m db.recovery upgrade [HOME_GUILD] [APPROVED]    see ops/upgrade.sh
     python -m db.recovery close COPIED                nothing is stored any more in what it copied
+    python -m db.recovery is-open                     or stop with an error
     python -m db.recovery reopen                      only through ops/upgrade.sh, which has the lock
 
 Nothing here changes what is in the live database. `close` makes it refuse changes, just before
@@ -481,6 +482,17 @@ async def close(live, identity, copied):
         await conn.close()
 
 
+async def is_open(live, identity):
+    """Stop if the database was closed."""
+    conn = await connect(live)
+    try:
+        await checks.guard(conn, identity)
+        if await conn.fetchval("SELECT to_regprocedure('public.crownle_closed()') IS NOT NULL"):
+            raise Failed(f"{live} is closed: another database has taken its place")
+    finally:
+        await conn.close()
+
+
 async def reopen(live, identity):
     """Undo `close`, and nothing else. Does nothing to a database that is open."""
     conn = await connect(live)
@@ -529,6 +541,8 @@ async def main(command="status", *args):
         print(f"RDS_DBNAME={name}\nDATABASE_IDENTITY={number}")
     elif command == "close":
         await close(live, identity, *args)
+    elif command == "is-open":
+        await is_open(live, identity)
     elif command == "reopen":
         if os.environ.get("CROWNLE_UPGRADE") != "locked":
             raise Failed("use `ops/upgrade.sh --reopen`: it makes sure that no upgrade is running")
