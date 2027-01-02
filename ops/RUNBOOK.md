@@ -67,8 +67,10 @@ under another account, on another computer, or from before this version is not n
 5. **The point of no return:** `current` is pointed at the new version, and written to disk. Whatever was
    started in the last moment is stopped. If that can't be stopped, it ends here with status 3. Only then the new
    version is started. The old database stays closed the whole time, and afterwards. No lock has to outlast the
-   step before, so nothing depends on a program that might end early. Whatever happens after this, the script never starts the old version again, because the new
-   one may have stored results that the old database doesn't have.
+   step before, so nothing depends on a program that might end early. Whatever happens after this, the script
+   never starts the old version again, because the new one may have stored results that the old database
+   doesn't have. Only if pointing `current` itself failed, so that it is as it was, is that a failure like those
+   before it.
 
 The script asks systemd, and never reads a log: `crownle.service` counts as running only once the bot has
 reported that it is connected, has caught up, and can store a result. Rotating, emptying or losing the
@@ -82,24 +84,28 @@ Once the bot is stopped, Ctrl+C is ignored. It ends by itself within a few minut
 | status 1, `Nothing has changed`, or a reason before `== build` | The bot was never stopped | |
 | status 1, `running again` | It failed before the point of no return. The old version is back, on its own database with everything that was in it | Read the reason above it. After `has changed since it was copied`, `somebody is connected` or a `timeout`, find out who started or used it, and run the upgrade again: it takes the new results along |
 | status 3, `live but not healthy` | It failed after the point of no return. **Don't start the old version** | See below |
-| status 4, `IT CAN'T STORE ANYTHING` | It failed before the point of no return, and the old database couldn't be opened again. The old version may be running, but every result is refused | Run `db.recovery reopen` as below. Then restart the service |
+| status 4, `IT CAN'T STORE ANYTHING` | It failed before the point of no return, and the old database couldn't be opened again. The old version may be running, but every result is refused | Run `ops/upgrade.sh --reopen`. Then restart the service |
 | status 4, `IT DID NOT COME UP` | It failed before the point of no return, and the old version doesn't start either. **There may be no bot running** | `systemctl status` and the log of the service it names |
-| no answer, for example after a power cut | `readlink /opt/crownle/current` tells which version is live. The bot may be stopped | Start that one with `systemctl start crownle`. If there is no `current` yet, the previous service. Never both. If its log says `crownle_closed` or `stores nothing any more`, the power went in the moment between closing and switching: run `db.recovery reopen` as below and start it again, or just run the upgrade again |
+| no answer, for example after a power cut | `readlink /opt/crownle/current` tells which version is live. The bot may be stopped | Start that one with `systemctl start crownle`. If there is no `current` yet, the previous service. Never both. The power may have gone in the moment between closing and switching, so run `ops/upgrade.sh --reopen` first: it does nothing if the database is open. Crownle refuses to start with a closed database and says `crownle_closed`. **The previous single-server bot doesn't check that:** it would start, and fail to store every result |
 
-**After status 3.** The new version is the live one, with its own database. systemd goes on starting it
-five times in ten minutes. Find the cause, and then either start it again, or upgrade to a repaired
+**After status 3.** The new version is the live one, with its own database. Look at both services:
+
+- If the script says that the previous service could not be stopped, the new one was never started. Stop the
+  previous one first, for good.
+- If the new one was started, systemd tries again up to five times in ten minutes, unless it ended with status 78.
+
+Find the cause, and then either start it again, or upgrade to a repaired
 version: that copies the database *with* the new results. Going back to the previous version's database
 means deciding to lose every result since the switch. No script does that, and the old database refuses new
-results until somebody opens it again:
+results until somebody opens it again.
 
-    sudo -u postgres env RDS_DBNAME=… DATABASE_IDENTITY=… \
-        /opt/crownle/current/venv/bin/python -m db.recovery reopen
-
-with the values from `release.env` of the version that used it. Only do that for the version that `current` points
-to, or with the new one stopped for good. Opening it while a newer version is live is what loses results.
+**Opening a closed database:** `ops/upgrade.sh --reopen`, and before the first upgrade is over the same with
+`OLD_SERVICE=…`. It opens only the database of the version that `current` names, or the one in
+`/opt/crownle/release.env` if there is no `current` yet. It refuses while an upgrade is running, and starts nothing.
 
 Closed means: every table has a trigger `crownle_closed` that refuses changes, for everybody. It can still be read,
-nothing else on the server is touched, and `reopen` leaves no trace of it.
+nothing else on the server is touched, and opening it leaves no trace. Only exactly these triggers and their
+function are removed: if there is another function of that name, or something else uses it, it stops with an error.
 
 **Changes to the data.** If the migration changes anything that was there, it stops before that
 version is started, and says how many rows per table and where the list is. The list,

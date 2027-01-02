@@ -178,6 +178,30 @@ async def check_rows_stored_during_a_backup(p):
     assert loop.is_running()
 
 
+async def check_a_backup_never_waits_without_a_limit(p):
+    """Somebody's ALTER TABLE waits for the backup, and the second pg_dump for that one."""
+    real, altering = backup.run, []
+
+    def run(*command):
+        if "-Fc" in command:
+            altering.append(subprocess.Popen(["psql", "-X", "-q", "-d", p.live, "-c", "SET lock_timeout = '20s'",
+                                              "-c", "ALTER TABLE scores ALTER username SET DEFAULT 'x'"]))
+            ask = "SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+            while real("psql", "-XAtd", "template1", "-c", ask).strip() == "0":
+                pass
+        return real(*command)
+
+    with swapped(backup, run=run):
+        assert "pg_dump failed" in await refusal(p.back_up())
+    assert altering[0].wait(30) == 0 and list(p.folder.iterdir()) == []
+    # Nor behind somebody who has the table for a long time.
+    other = await asyncpg.connect(p.dsn(p.live))
+    await other.execute("BEGIN; LOCK TABLE scores IN ACCESS EXCLUSIVE MODE")
+    assert "lock timeout" in await refusal(p.back_up()) and list(p.folder.iterdir()) == []
+    await other.close()
+    assert await p.back_up()
+
+
 async def check_who_may_be_backed_up(p):
     assert "but this database is" in await refusal(p.back_up(identity="1/2"))
     assert "but this database is" in await refusal(backup.back_up(p.folder, p.live, None))
@@ -395,7 +419,7 @@ asyncio.run(recovery.main(*sys.argv[1:]))
 
 async def killed_at(p, target, *command, live=None, identity=None):
     """Run the tool itself and kill it, without a chance to clean up, at one of its steps."""
-    env = {**os.environ, "RDS_DBNAME": live or p.live, "DATABASE_IDENTITY": identity or p.identity}
+    env = {**os.environ, "RDS_DBNAME": live or p.live, "DATABASE_IDENTITY": identity or p.identity, "CROWNLE_UPGRADE": "locked"}
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-c", KILLED, target, *map(str, command), env=env,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
@@ -879,8 +903,24 @@ async def check_closing_the_old_database(p):
             assert (await whole(p.live) == before) == (target not in ("closed", "")), target
             await killed_at(p, "", "reopen")
             assert await whole(p.live) == before, target
+        assert "no upgrade is running" in await refusal(recovery.main("reopen")), "by hand it could be in the middle of one"
+        # Somebody else's function of that name, and somebody else who uses ours, stay as they are.
+        conn = await backup.connect(p.live)
+        await conn.execute("CREATE FUNCTION crownle_closed() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'; "
+                           "CREATE TRIGGER crownle_closed BEFORE INSERT ON scores EXECUTE FUNCTION crownle_closed()")
+        theirs = await whole(p.live)
+        assert "isn't ours to remove" in await refusal(recovery.reopen(p.live, p.identity))
+        assert await whole(p.live) == theirs
+        await conn.execute("DROP FUNCTION crownle_closed() CASCADE")
+        await conn.close()
         with quiet():
             await close()
+        conn = await backup.connect(p.live)
+        await conn.execute("CREATE TRIGGER audit BEFORE INSERT ON fails EXECUTE FUNCTION crownle_closed()")
+        theirs = await whole(p.live)
+        assert "depend" in await refusal(recovery.reopen(p.live, p.identity)) and await whole(p.live) == theirs
+        await conn.execute("DROP TRIGGER audit ON fails")
+        await conn.close()
         bot = await asyncpg.connect(p.dsn(p.live))
         admin = await asyncpg.connect(p.dsn(p.live, admin=True))
         assert await admin.fetchval("SELECT COUNT(*) FROM scores") > 1700, "it can still be read"

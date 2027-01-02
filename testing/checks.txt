@@ -145,6 +145,7 @@ test_pool_credentials.py
 test_recovery.py
     check_a_complete_backup_brings_back_everything
     check_rows_stored_during_a_backup
+    check_a_backup_never_waits_without_a_limit
     check_who_may_be_backed_up
     check_others_in_the_same_database_are_reported_and_never_copied
     check_a_file_that_is_not_the_backup_is_refused_at_once
@@ -236,6 +237,9 @@ test_upgrade_accidents.py
 test_upgrade_switch.py
     check_a_result_stored_while_upgrading_is_never_left_behind
     check_a_write_that_waits_during_the_switch
+    check_a_switch_that_fails_changes_nothing
+    check_repairing_a_first_upgrade_that_ended_after_the_switch
+    check_opening_it_by_hand_waits_for_no_upgrade
     check_a_power_cut_between_closing_and_switching
 utils/user_resolver.py
     '@ECLIPSE'

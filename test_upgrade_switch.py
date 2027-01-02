@@ -159,6 +159,62 @@ async def check_a_write_that_waits_during_the_switch(m):
     assert status == 0, out
 
 
+async def check_a_switch_that_fails_changes_nothing(m):
+    """Then the old version is still the one in use, so it gets its database back."""
+    m.uses(m.live, m.identity)
+    for first in (True, False):
+        unit, options, database = old_one(m, first)
+        was = m.current()
+        (m.root / "bin/mv").write_text("#!/bin/bash\nexit 1\n")
+        (m.root / "bin/mv").chmod(0o755)
+        status, out = m.upgrade("origin/main", **options)
+        assert status == 1 and "== switch" in out and "running again" in out, out
+        assert m.current() == was and m.unit(unit) == "active" and m.after_a_reboot() == [unit]
+        await plays(m, database, 1985 + first)
+        (m.root / "bin/mv").unlink()
+        status, out = m.upgrade("origin/main", **options)
+        assert status == 0 and await has(m, m.in_use()["RDS_DBNAME"], 1985 + first), out
+
+
+async def check_repairing_a_first_upgrade_that_ended_after_the_switch(m):
+    """The repair is an ordinary upgrade. It must not leave a bot that is gone after a reboot."""
+    for fault in (f"stop {OLD}=refused", f"enable {NEW}=refused"):
+        if m.current():
+            (m.app / "current").unlink()
+            m.systemctl("stop", NEW)
+            m.systemctl("disable", NEW)
+            await recovery.reopen(m.live, m.identity)
+        m.uses(m.live, m.identity)
+        m.systemctl("start", OLD)
+        m.systemctl("enable", OLD)
+        m.faults()
+        (m.root / "bin/mv").write_text(f"#!/bin/bash\necho '{fault}' > {m.state}/faults\nexec /bin/mv \"$@\"\n")
+        (m.root / "bin/mv").chmod(0o755)
+        status, out = m.upgrade("origin/main", OLD_SERVICE=OLD)
+        assert status == 3 and m.current() and CLOSED in await refusal(plays(m, m.live, 1980)), (fault, out)
+        m.faults()
+        (m.root / "bin/mv").unlink()
+        status, out = m.upgrade("origin/main")
+        assert status == 0 and m.after_a_reboot() == [NEW], (fault, out)
+
+
+async def check_opening_it_by_hand_waits_for_no_upgrade(m):
+    m.uses(m.live, m.identity)
+    process = subprocess.Popen(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(OLD_SERVICE=OLD),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    for line in process.stdout:
+        if line.startswith("== check"):
+            break
+    status, out = m.upgrade("--reopen", OLD_SERVICE=OLD)
+    assert status == 1 and "another upgrade is running" in out, out
+    process.stdout.read()
+    assert process.wait(60) == 0
+    # Afterwards it is about the database in use, and leaves the one that was given up closed.
+    status, out = m.upgrade("--reopen")
+    assert status == 0 and m.in_use()["RDS_DBNAME"] + " is open" in out, out
+    assert CLOSED in await refusal(plays(m, m.live, 1975)) and m.unit(NEW) == "active"
+
+
 async def check_a_power_cut_between_closing_and_switching(m):
     """The one moment at which no version can store anything. It is loud, and one command ends it."""
     m.uses(m.live, m.identity)
@@ -177,8 +233,8 @@ async def check_a_power_cut_between_closing_and_switching(m):
             while m.unit(NEW) == "activating":
                 await asyncio.sleep(0.1)
             assert m.unit(NEW) == "failed" and "crownle_closed" in m.log.read_text(), "it says what is wrong"
-        with quiet():
-            await recovery.reopen(database, identity)
+        status, out = m.upgrade("--reopen", **options)
+        assert status == 0 and f"{database} is open" in out, out
         assert await m.everything(database) == before
         await plays(m, database, 1990 + first)
         (m.root / "bin/mv").unlink()

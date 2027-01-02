@@ -2,6 +2,7 @@
 # Put another version of the bot live, on a migrated copy of its database.
 #
 #   ops/upgrade.sh GIT_REF [HOME_GUILD_ID] [APPROVAL]
+#   ops/upgrade.sh --reopen
 #
 # Every version has its own folder, packages and database settings under releases/, and
 # `current` points to the one in use. The version that is running is never changed, and nor is its
@@ -33,6 +34,27 @@ if [ -n "$old" ] && [ "$OLD_SERVICE" != "$SERVICE" ]; then
     echo "$SERVICE has taken over already. Leave out OLD_SERVICE: $OLD_SERVICE must never run again."
     exit 1
 fi
+# RDS_DBNAME and DATABASE_IDENTITY of the database in use, and CROWNLE_REVISION of the version
+# that uses it. Nobody has to know that one the first time.
+unset RDS_DBNAME DATABASE_IDENTITY CROWNLE_REVISION
+source "${old:-$ROOT}/release.env"
+: "${RDS_DBNAME:?}" "${DATABASE_IDENTITY:?}"
+
+as_postgres() {
+    (cd "$new" && sudo -n -u postgres env CROWNLE_UPGRADE=locked RDS_DBNAME="$RDS_DBNAME" DATABASE_IDENTITY="$DATABASE_IDENTITY" \
+        CROWNLE_BACKUPS="$BACKUPS" CROWNLE_REVISION="${CROWNLE_REVISION:-}" CROWNLE_TOOL_REVISION="${sha:-}" \
+        "$new/venv/bin/python" -m "$@")
+}
+
+# ops/upgrade.sh --reopen: the version in use finds its database closed, after a power cut for
+# example. It only opens the one that `current` names, and never during an upgrade.
+if [ "$REF" = --reopen ]; then
+    new=${old:-$(ls -d "$ROOT"/releases/*/ | tail -1)}      # whose tools to use
+    as_postgres db.recovery reopen
+    echo "$RDS_DBNAME is open. Nothing was started."
+    exit 0
+fi
+
 for unit in "$SERVICE" "$CHECK" "$OLD_SERVICE"; do
     [ "$(systemctl show -p LoadState --value "$unit")" = loaded ] || { echo "$unit is not installed"; exit 1; }
 done
@@ -42,11 +64,6 @@ sha=$(git rev-parse --verify --quiet "$REF^{commit}") || { echo "there is no $RE
 sudo -n true
 free_mb=$(df --output=avail -m "$ROOT" | tail -1)
 [ "$free_mb" -gt 1000 ] || { echo "only ${free_mb} MB free"; exit 1; }
-# RDS_DBNAME and DATABASE_IDENTITY of the database in use, and CROWNLE_REVISION of the version
-# that uses it. Nobody has to know that one the first time.
-unset RDS_DBNAME DATABASE_IDENTITY CROWNLE_REVISION
-source "${old:-$ROOT}/release.env"
-: "${RDS_DBNAME:?}" "${DATABASE_IDENTITY:?}"
 
 state() { systemctl show -p ActiveState --value "$1" || echo unknown; }
 
@@ -82,6 +99,11 @@ side=building
 closing=
 finish() {
     set +e
+    # Switching itself can fail. It is the link that counts: nothing was started yet if it is as it was.
+    if [ $side = new ] && { { [ -n "$old" ] && [ "$(readlink "$ROOT/current")" = "$old" ]; } ||
+                            { [ -z "$old" ] && [ ! -L "$ROOT/current" ] && [ ! -e "$ROOT/current" ]; }; }; then
+        side=old
+    fi
     case $side in
     building)
         rm -rf "$new"
@@ -116,12 +138,6 @@ git archive "$sha" | tar -x -C "$new"
 "$new/venv/bin/python" -m pip check -q
 "$new/venv/bin/python" -m compileall -q "$new"/{bot,config}.py "$new"/{aws,cogs,db,utils}
 
-as_postgres() {
-    (cd "$new" && sudo -n -u postgres env RDS_DBNAME="$RDS_DBNAME" DATABASE_IDENTITY="$DATABASE_IDENTITY" \
-        CROWNLE_BACKUPS="$BACKUPS" CROWNLE_REVISION="${CROWNLE_REVISION:-}" CROWNLE_TOOL_REVISION="$sha" \
-        "$new/venv/bin/python" -m "$@")
-}
-
 # From here on it can't be interrupted. bash can't be trusted to clean up after Ctrl+C, and it
 # takes a few minutes at most: it ends with one version running, or with an explanation.
 trap '' HUP INT TERM
@@ -152,8 +168,8 @@ echo "== switch: from here on there is no way back"
 side=new
 mv -T "$ROOT/next" "$ROOT/current"
 sync -f "$ROOT"                     # before the first result, so that a power cut can't undo it
+sudo systemctl enable -q "$SERVICE"         # before anything that can fail, so that a repair needn't think of it
 stop "$OLD_SERVICE"                 # if it was started in the last moment: it is still the old version
-[ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl enable -q "$SERVICE"
 echo "== start"
 start "$SERVICE"
 trap - EXIT
