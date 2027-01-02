@@ -29,6 +29,10 @@ NAME = re.compile(r"crownle-(\d{8}T\d{6}Z)\.(dump|json|changes)(\.partial)?")
 USER_SCHEMAS = "NOT IN ('pg_catalog', 'information_schema', 'pg_toast')"
 
 
+# pg_dump could wait behind somebody who waits for a lock of the program that runs it. Nobody would notice.
+LIMIT = "--lock-wait-timeout=5s"
+
+
 class Failed(Exception):
     """It stopped. The message says why."""
 
@@ -86,8 +90,7 @@ async def describe(conn, *snapshot):
     migrations = [r[0] for r in await conn.fetch("SELECT name FROM schema_migrations ORDER BY name")] \
         if "public.schema_migrations" in tables else []
     # Columns, constraints, indexes, policies, owners and permissions, in PostgreSQL's own words.
-    # With a limit, or it could wait behind somebody who waits for a lock of the program that runs it.
-    schema = [line for line in run("pg_dump", "-s", "--lock-wait-timeout=5s", *snapshot, database["name"]).splitlines()
+    schema = [line for line in run("pg_dump", "-s", LIMIT, *snapshot, database["name"]).splitlines()
               if line and not line.startswith(("--", "\\"))]
     return {"database": database, "migrations": migrations, "tables": tables, "schema": schema,
             # The bot's role is the one that owns the scores.
@@ -121,11 +124,12 @@ async def back_up(folder, name, identity):
         await checks.guard(conn, identity)
         # The dump and the manifest see the same moment, whatever the bot stores meanwhile.
         async with conn.transaction(isolation="repeatable_read", readonly=True):
+            await conn.execute("SET LOCAL lock_timeout = '5s'")
             snapshot = f"--snapshot={await conn.fetchval('SELECT pg_export_snapshot()')}"
             before = await sequences(conn)
             manifest = await describe(conn, snapshot)
             manifest["foreign"] = await checks.unexpected_objects(conn)
-            run("pg_dump", "-Fc", snapshot, "-f", unfinished, name)
+            run("pg_dump", "-Fc", LIMIT, snapshot, "-f", unfinished, name)
         # Sequences don't belong to a snapshot, so the dump has a value from in between.
         manifest["sequences"] = {"from": before, "to": await sequences(conn)}
     except BaseException:
