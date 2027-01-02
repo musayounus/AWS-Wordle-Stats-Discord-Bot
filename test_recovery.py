@@ -762,6 +762,7 @@ async def check_only_the_approved_change_passes(p):
                   "UPDATE scores SET guild_id = 111 WHERE user_id = 1",     # another server
                   "UPDATE scores SET attempts = 1 WHERE wordle_number = 1700",
                   sam + "; UPDATE fails SET username = 'Kim'",              # the approved one, and one more
+                  sam + "; ALTER SEQUENCE scores_id_seq RESTART WITH 5",    # no row, but the next one would fail
                   "SELECT 1"):                                              # nothing at all
         with swapped(recovery, migrate=also(other)):
             assert "not approved" in await refusal(recovery.upgrade(p.live, p.identity, None, approved)), other
@@ -790,14 +791,16 @@ async def check_added_columns_and_tables_are_part_of_the_approval(p):
         ("INSERT INTO puzzle_results VALUES (1, 'CIGAR', '{1,2,3,4,5,6}', 90, 5, 4.50)",
          ['puzzle_results + answer="CIGAR", average=4.50, guesses=[1, 2, 3, 4, 5, 6], players=5, solved=90, wordle_number=1']),
         ("UPDATE opt_outs SET opted_out_at = NOW()", None),
+        ("ALTER SEQUENCE scores_id_seq RESTART WITH 5", ["sequence public.scores_id_seq from 1702 to 5"]),
     ):
         # The copy is thrown away again: these only ask what would be listed.
         conn = await backup.connect(p.live)
         attempt = conn.transaction()
         await attempt.start()
-        before = await recovery.rows(conn)
+        before, counters = await recovery.rows(conn), await backup.sequences(conn)
         await conn.execute(sql)
         found = recovery.changes(before, await recovery.rows(conn), await conn.fetchval("SELECT to_jsonb(NOW())::text"))
+        found += recovery.moved(counters, await backup.sequences(conn))
         await attempt.rollback()
         await conn.close()
         if "half" in sql:
@@ -866,14 +869,14 @@ async def check_errors_from_the_database_show_no_rows(p):
                 await recovery.upgrade(p.live, p.identity)
         except asyncpg.PostgresError as e:
             assert "(999, 3)" in str(e) and "3" not in backup.in_short(e), backup.in_short(e)
-    # Nor does psql, which would quote the line it stumbled over.
+    # Nor does psql, which would quote the line it stumbled over: here one that is cut off.
     dump, real = await p.back_up(), recovery.run
 
     def spoiled(*command):
         out = real(*command)
         if command[0] == "pg_restore":
             sql = pathlib.Path(command[2])
-            sql.write_text(sql.read_text(encoding="utf-8").replace("\tSam\t1800\t", "\tSam\tnot a number\t", 1), encoding="utf-8")
+            sql.write_text(sql.read_text(encoding="utf-8").replace("\tSam\t1800\t", "\tSam\n", 1), encoding="utf-8")
         return out
 
     with swapped(recovery, run=spoiled):

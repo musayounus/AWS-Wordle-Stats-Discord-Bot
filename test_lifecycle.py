@@ -243,6 +243,10 @@ async def check_systemd_is_told_only_when_the_bot_works(w):
             assert_signal(await beat(), "has stopped")
             assert told() is None
             jobs[0].running = True
+            await app.on_disconnect()
+            with printed():
+                await app.on_ready()
+            assert told() is None, "logging in is not yet working"
             assert_signal(await beat(), None)
             assert told() == b"READY=1" and told() is None
         finally:

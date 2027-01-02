@@ -316,17 +316,22 @@ def changes(before, after, moment):
     return found
 
 
+def moved(before, after):
+    """The same for the counters that number new rows. One that is set back breaks the next result."""
+    return [f"sequence {name} from {before[name][0]} to {after[name][0]}"
+            for name in sorted(before.keys() & after.keys()) if before[name] != after[name]]
+
+
 def in_numbers(found):
     """The same for the log, which others can read: no names, numbers of players or values."""
     count = collections.Counter(tuple(line.split(" ", 2)[:2]) for line in found)
-    return "; ".join(f"{table} " + (f"-{count[table, '-']} +{count[table, '+']}" if sign != "column" else f"{n} new or old column(s)")
-                     for (table, sign), n in sorted(count.items())
-                     if sign == "column" or sign == "-" or not count[table, "-"])
+    return "; ".join(f"{table} -{count[table, '-']} +{count[table, '+']}" if sign in "+-" else f"{table} {sign}"
+                     for table, sign in sorted(count) if sign != "+" or not count[table, "-"])
 
 
 async def migrate_as_approved(conn, role, home, approved):
     """Migrate the connected copy, and accept no change to its data but exactly the approved one."""
-    before = await rows(conn)
+    before, counters = await rows(conn), await sequences(conn)
     step("migrate")
     await conn.execute(f"SET ROLE {quoted(role)}")
     applied = await migrate(conn, home)
@@ -334,6 +339,7 @@ async def migrate_as_approved(conn, role, home, approved):
     step("compare")
     found = changes(before, await rows(conn), await conn.fetchval(
         "SELECT to_jsonb(MAX(applied_at))::text FROM schema_migrations WHERE name = ANY($1)", applied))
+    found += moved(counters, await sequences(conn))
     summary = in_numbers(found) or "nothing"
     found = [f"migration {name}" for name in applied] + found if found else []
     number = hashlib.sha256("\n".join(found).encode()).hexdigest() if found else ""
