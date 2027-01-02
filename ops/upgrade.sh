@@ -5,9 +5,13 @@
 #
 # Every version has its own folder, packages and database settings under releases/, and
 # `current` points to the one in use. The version that is running, and its database, are only
-# ever read. So up to the moment the new bot connects to Discord, going back means pointing
-# `current` at the old one again. After that there is no way back without losing results:
-# the script then stops and says so. ops/RUNBOOK.md has the rest.
+# ever read.
+#
+# There is one point of no return: pointing `current` at the new version. Before it, the new
+# version has only been checked, without a connection to Discord, and every failure ends with
+# the old one running. After it, the new one may have stored results, so nothing here ever
+# starts the old one again, whatever went wrong. Which side it is on is never read from a log.
+# ops/RUNBOOK.md has the rest.
 set -euo pipefail
 trap '' PIPE                # whoever was watching may be gone: that is no reason to die half way
 
@@ -16,49 +20,86 @@ HOME_GUILD=${2:-}           # only for a database from before there were several
 APPROVAL=${3:-}             # of exactly the changes to the data that it listed before
 ROOT=${CROWNLE_ROOT:-/opt/crownle}
 BACKUPS=${CROWNLE_BACKUPS:-/var/backups/crownle}
-LOG=${CROWNLE_LOG:-/var/log/wordle-bot/bot.log}
+WAIT=${CROWNLE_WAIT:-120}   # seconds for a version to come up
 PYTHON=${PYTHON:-/usr/bin/python3.12}
 SERVICE=crownle.service
+CHECK=crownle-check.service
 OLD_SERVICE=${OLD_SERVICE:-$SERVICE}        # differs the first time only
 
 exec 9> "$ROOT/upgrade.lock"
 flock -n 9 || { echo "another upgrade is running"; exit 1; }
+old=$(readlink "$ROOT/current" || true)
+if [ -n "$old" ] && [ "$OLD_SERVICE" != "$SERVICE" ]; then
+    echo "$SERVICE has taken over already. Leave out OLD_SERVICE: $OLD_SERVICE must never run again."
+    exit 1
+fi
+for unit in "$SERVICE" "$CHECK" "$OLD_SERVICE"; do
+    [ "$(systemctl show -p LoadState --value "$unit")" = loaded ] || { echo "$unit is not installed"; exit 1; }
+done
 cd "$ROOT/repo"
 git fetch -q origin
 sha=$(git rev-parse --verify --quiet "$REF^{commit}") || { echo "there is no $REF"; exit 1; }
 sudo -n true
 free_mb=$(df --output=avail -m "$ROOT" | tail -1)
 [ "$free_mb" -gt 1000 ] || { echo "only ${free_mb} MB free"; exit 1; }
-old=$(readlink "$ROOT/current" || true)
 # RDS_DBNAME and DATABASE_IDENTITY of the database in use, and CROWNLE_REVISION of the version
 # that uses it. Nobody has to know that one the first time.
 unset RDS_DBNAME DATABASE_IDENTITY CROWNLE_REVISION
 source "${old:-$ROOT}/release.env"
 : "${RDS_DBNAME:?}" "${DATABASE_IDENTITY:?}"
 
+state() { systemctl show -p ActiveState --value "$1" || echo unknown; }
+
+# Stopped means that systemd says so, not that the command gave no error.
+stop() {
+    sudo systemctl stop "$1" && case $(state "$1") in inactive | failed) return 0 ;; esac
+    echo "!! $1 could not be stopped: it is $(state "$1")."
+    return 1
+}
+
+# Running for three seconds in a row. With Type=notify that is after the bot said it works.
+start() {
+    local up=0 down=0
+    sudo systemctl reset-failed "$1" || true
+    sudo systemctl start --no-block "$1" || return 1
+    for _ in $(seq "$WAIT"); do
+        case $(state "$1") in
+            active) up=$((up + 1)) down=0 ;;
+            activating) up=0 down=0 ;;
+            *) up=0 down=$((down + 1)) ;;       # it may take a moment to begin
+        esac
+        [ $up -lt 3 ] || return 0
+        [ $down -lt 5 ] || return 1
+        sleep 1
+    done
+    return 1
+}
+
 echo "== build, while the bot goes on"
 new=$ROOT/releases/$(date -u +%Y%m%dT%H%M%S)-${sha:0:7}
-# Runs when the script ends early, and makes sure that a bot is running.
-stage=building
+# Runs whenever the script ends early.
+side=building
 finish() {
     set +e
-    # It may have connected in the last second, unnoticed so far.
-    if [ $stage = starting ]; then connected && stage=open || stage=switching; fi
-    case $stage in
+    case $side in
     building)
         rm -rf "$new"
         echo "!! Could not build $sha. Nothing has changed."
-        exit 1;;
-    switching)
+        exit 1 ;;
+    old)
         echo "!! Going back to the previous version. Neither it nor its database was changed."
-        sudo systemctl stop "$SERVICE"
-        if [ -n "$old" ]; then point_to "$old"; else rm -f "$ROOT/current"; fi
-        sudo systemctl start "$OLD_SERVICE"
-        exit 1;;
-    open)
-        echo "!! The new version is connected but not healthy: see $LOG."
+        sudo systemctl stop "$CHECK"
+        [ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl enable -q "$OLD_SERVICE"
+        if start "$OLD_SERVICE"; then
+            echo "!! It is running again."
+            exit 1
+        fi
+        echo "!! IT DID NOT COME UP: $OLD_SERVICE is $(state "$OLD_SERVICE"). Look at it now, there may be no bot running."
+        exit 4 ;;
+    new)
+        echo "!! The new version is live but not healthy: $SERVICE is $(state "$SERVICE"). See /var/log/wordle-bot/bot.log."
         echo "!! It may have stored results, so the previous version was NOT started again."
-        exit 3;;
+        exit 3 ;;
     esac
 }
 trap finish EXIT
@@ -71,40 +112,36 @@ git archive "$sha" | tar -x -C "$new"
 
 as_postgres() {
     (cd "$new" && sudo -n -u postgres env RDS_DBNAME="$RDS_DBNAME" DATABASE_IDENTITY="$DATABASE_IDENTITY" \
-        CROWNLE_BACKUPS="$BACKUPS" CROWNLE_REVISION="${CROWNLE_REVISION:-}" CROWNLE_TOOL_REVISION="$sha" "$new/venv/bin/python" -m "$@")
+        CROWNLE_BACKUPS="$BACKUPS" CROWNLE_REVISION="${CROWNLE_REVISION:-}" CROWNLE_TOOL_REVISION="$sha" \
+        "$new/venv/bin/python" -m "$@")
 }
-
-point_to() {        # in one step: there is always a whole version behind `current`
-    ln -sfn "$1" "$ROOT/next" && mv -T "$ROOT/next" "$ROOT/current"
-}
-
-said() { sudo tail -c +"$((before + 1))" "$LOG"; }
-connected() { said | grep -q "Startup checks passed"; }     # the last thing the bot says before it connects
 
 # From here on it can't be interrupted. bash can't be trusted to clean up after Ctrl+C, and it
-# takes a minute or two at most: it ends with one version running, or with an explanation.
+# takes a few minutes at most: it ends with one version running, or with an explanation.
 trap '' HUP INT TERM
-stage=switching
+side=old
 echo "== stop and back up (from here on, Ctrl+C is ignored)"
-sudo systemctl stop "$OLD_SERVICE"
+stop "$OLD_SERVICE"
 as_postgres db.backup "$BACKUPS"
 
 echo "== migrate a copy"
 as_postgres db.recovery upgrade "$HOME_GUILD" "$APPROVAL" | tee "$new/upgrade.log"
 { grep -E '^(RDS_DBNAME|DATABASE_IDENTITY)=' "$new/upgrade.log"; echo "CROWNLE_REVISION=$sha"; } > "$new/release.env"
 
+echo "== check the new version, without connecting it"
+ln -sfn "$new" "$ROOT/next"
+sudo systemctl start "$CHECK"       # waits for its end, and has its exit status
+# Whoever started the old one again meanwhile has let it store results that the copy lacks.
+case $(state "$OLD_SERVICE") in inactive | failed) ;; *) echo "!! $OLD_SERVICE was started again."; exit 1 ;; esac
+[ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl disable -q "$OLD_SERVICE"     # nor after a reboot
+sync -f "$ROOT"
+
+echo "== switch: from here on there is no way back"
+side=new
+mv -T "$ROOT/next" "$ROOT/current"
+sync -f "$ROOT"                     # before the first result, so that a power cut can't undo it
+[ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl enable -q "$SERVICE"
 echo "== start"
-before=$(sudo cat "$LOG" | wc -c)
-point_to "$new"
-stage=starting
-sudo systemctl start "$SERVICE"
-for _ in $(seq "${CROWNLE_WAIT:-90}"); do
-    if said | grep -q "Heartbeat"; then
-        stage=done
-        echo "== done: $sha on $(grep -m1 RDS_DBNAME "$new/release.env"). The previous database, $RDS_DBNAME, is still there."
-        exit 0
-    fi
-    connected || systemctl is-active -q "$SERVICE" || break
-    sleep 1
-done
-exit 1          # `finish` finds out which of the two it is
+start "$SERVICE"
+trap - EXIT
+echo "== done: $sha on $(grep -m1 RDS_DBNAME "$new/release.env"). The previous database, $RDS_DBNAME, is still there."

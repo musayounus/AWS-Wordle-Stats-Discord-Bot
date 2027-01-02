@@ -16,7 +16,8 @@ servers, buckets, accounts and people are left out on purpose.
 | `/var/backups/crownle` | Backups of the last 14 days | postgres |
 | `/var/log/wordle-bot/bot.log` | The log. Alarms read it | root |
 
-The units and the log rotation are in this folder. The bot and its nightly backup read the
+The units and the log rotation are in this folder. When an upgrade changes a unit, install it by hand
+first: `crownle-check.service` and `crownle.service` have to go together. The bot and its nightly backup read the
 database's name and identity from the same `release.env`, so they can't drift apart.
 
 ## Starting
@@ -35,6 +36,9 @@ The bot checks all of this before it connects to Discord, and stays offline if a
 | 1 | It failed, and trying again may help: no network, no database, Discord refused | starts it again, 5 times in 10 minutes |
 | 78 | The database is not right. Someone has to look | stays stopped |
 
+`systemctl status crownle` shows `activating` until the bot works, for example while Discord is away or the
+database is in quarantine. That is not an error by itself.
+
 `⛔ Not starting:` in the log is followed by every reason. After `StartLimitBurst`, start it with
 `systemctl reset-failed crownle && systemctl start crownle`.
 
@@ -49,20 +53,33 @@ under another account, on another computer, or from before this version is not n
 
     ops/upgrade.sh GIT_REF
 
-Once the bot is stopped, Ctrl+C is ignored: the script always ends by itself, within a minute or two,
-with one version running. If the connection to the server is lost, it goes back to the old version.
+1. It builds the version in its own folder while the bot goes on.
+2. It stops the bot, makes a backup, copies the database, migrates the copy and compares every row.
+3. It runs `crownle-check.service`: the new version does everything up to its connection to Discord,
+   and ends there. Until now nothing could come in, so any failure means going back.
+4. **The point of no return:** `current` is pointed at the new version, and written to disk. Then it is
+   started. Whatever happens after this, the script never starts the old version again, because the new
+   one may have stored results that the old database doesn't have.
 
-It builds the version in its own folder while the bot goes on, stops the bot, makes a backup,
-copies the database, migrates the copy, compares every existing row, and starts the new version.
-The old version and its database are never changed.
+The script asks systemd, and never reads a log: `crownle.service` counts as running only once the bot has
+reported that it is connected, has caught up, and can store a result. Rotating, emptying or losing the
+log changes nothing.
 
-| It ends with | Then |
-|---|---|
-| status 0 | The new version is running and healthy |
-| status 1, `Nothing has changed` | It couldn't be built. The bot was never stopped |
-| status 1, `Going back` | It failed before it connected to Discord. The old version is running again |
-| status 3 | It connected, but isn't healthy. **Don't start the old version:** the new database may already hold results. Repair forward |
-| no answer, for example after a power cut | `current` still points to one whole version with its own database. Run it again |
+Once the bot is stopped, Ctrl+C is ignored. It ends by itself within a few minutes, always with one of these:
+
+| It ends with | Meaning | Then |
+|---|---|---|
+| status 0, `done` | The new version is running and healthy | |
+| status 1, `Nothing has changed`, or a reason before `== build` | The bot was never stopped | |
+| status 1, `running again` | It failed before the point of no return. The old version is back, on its own untouched database | Read the reason above it |
+| status 3, `live but not healthy` | It failed after the point of no return. **Don't start the old version** | See below |
+| status 4, `IT DID NOT COME UP` | It failed before the point of no return, and the old version doesn't start either. **There may be no bot running** | `systemctl status` and the log of the service it names |
+| no answer, for example after a power cut | `readlink /opt/crownle/current` tells which version is live. The bot may be stopped | Start that one with `systemctl start crownle`. If there is no `current` yet, the previous service. Never both |
+
+**After status 3.** The new version is the live one, with its own database. systemd goes on starting it
+five times in ten minutes. Find the cause, and then either start it again, or upgrade to a repaired
+version: that copies the database *with* the new results. Going back to the previous version's database
+means deciding to lose every result since the switch. No script does that.
 
 **Changes to the data.** If the migration changes anything that was there, it stops before that
 version is started, and says how many rows per table and where the list is. The list,
@@ -88,12 +105,14 @@ alone.
 3. Rehearse everything on another server with invented data first.
 4. `OLD_SERVICE=<previous>.service ops/upgrade.sh GIT_REF <home server's ID> <approval>`
 
+   At the point of no return it also disables the previous service and enables `crownle.service`, so that
+   a reboot can't bring the old bot back. Afterwards `OLD_SERVICE` is refused.
+
    Without an approval it always stops, because every row is given to the home server. Besides
    the `guild_id` columns and the home server's settings, only these lines may be in the list: one
    added co-winner of the Q4 2026 Longest Streak, and a worldwide-results line added to the text of
    saved *solve* and *hardest* awards. Anything else is a reason to stop.
-5. Disable the previous service and its backup timer. Enable `crownle.service` and
-   `crownle-backup.timer`.
+5. Disable the previous backup timer, and enable `crownle-backup.timer`.
 
 If the old database is called `postgres`, it is PostgreSQL's own administrative database. Other
 programs may use it. Nothing here deletes, renames or swaps it.

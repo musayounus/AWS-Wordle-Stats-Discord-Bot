@@ -113,6 +113,7 @@ test_i18n.py
 test_lifecycle.py x10
     check_the_bot_starts_with_every_command
     check_the_heartbeat_follows_the_database
+    check_systemd_is_told_only_when_the_bot_works
     check_jobs_wait_until_the_bot_has_caught_up
     check_database_errors_do_not_end_the_worldwide_updates
     check_joining_for_the_first_time
@@ -196,6 +197,7 @@ test_startup.py
     check_a_quarantined_bot_answers_without_data
     check_a_swap_under_a_running_bot_is_noticed
     check_the_exit_status_tells_systemd_what_to_do
+    check_the_check_goes_as_far_as_discord_and_no_further
 test_story.py
     test_a_crown_run_ends
     test_a_crown_run_goes_on
@@ -217,11 +219,14 @@ test_upgrade.py
     check_the_first_and_the_next_upgrade
     check_a_version_that_cannot_be_built_never_stops_the_bot
     check_every_failure_before_discord_goes_back
-    check_after_discord_nothing_goes_back
-    check_being_killed_leaves_one_whole_version
-    check_an_interrupted_upgrade_still_ends_with_one_version
     check_only_one_upgrade_at_a_time
     check_the_bot_and_its_backup_read_the_same_settings
+test_upgrade_accidents.py
+    check_after_discord_nothing_goes_back
+    check_commands_to_systemd_that_go_wrong
+    check_the_old_one_started_again_meanwhile
+    check_being_killed_leaves_one_whole_version
+    check_an_interrupted_upgrade_still_ends_with_one_version
 utils/user_resolver.py
     '@ECLIPSE'
     '<@123456789012345678>'

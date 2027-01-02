@@ -1,5 +1,8 @@
 import sys
 import io
+import os
+import socket
+import asyncio
 import datetime
 import functools
 import traceback
@@ -147,7 +150,7 @@ async def setup_hook():
     if missing := {c.name for c in bot.tree.get_commands()} - synced:
         raise RuntimeError(f"Discord did not register {sorted(missing)}")
     print("✅ Slash commands synced.")
-    print("✅ Startup checks passed, connecting to Discord.", flush=True)
+    print("✅ Startup checks passed.", flush=True)
 
 def standing_still():
     """Whatever has to run and doesn't: the connection to Discord, and the background jobs."""
@@ -159,6 +162,13 @@ def standing_still():
         elif due and discord.utils.utcnow() - due > datetime.timedelta(hours=1):
             found.append(f"{job.coro.__name__} is stuck")
     return found
+
+
+def ready():
+    """Tell systemd that the bot works. It waits for this: see Type=notify in ops/crownle.service."""
+    if address := os.environ.get("NOTIFY_SOCKET"):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(b"READY=1", address)
 
 
 @tasks.loop(minutes=5)
@@ -182,6 +192,7 @@ async def heartbeat():
         print(f"❌ Liveness signal withheld: {'; '.join(found)}", flush=True)
         return
     print("💓 Heartbeat: bot is alive", flush=True)
+    ready()
 
 @bot.event
 async def on_ready():
@@ -210,14 +221,23 @@ async def on_error(event_method, *args, **kwargs):
 NEEDS_ATTENTION = 78
 
 
-def main():
+async def check():
+    """Everything up to the connection to Discord's gateway. Without that, no result can come in."""
+    async with bot:
+        await bot.login(config.TOKEN)       # runs setup_hook
+        if bot.pg_pool is None:
+            raise checks.Unsafe("the database is in quarantine")
+        await bot.pg_pool.close()
+
+
+def main(only_check=False):
     """Run until stopped. Returns the exit status, 0 only when somebody asked it to stop."""
     lock = single_instance.take()       # held until this returns
     if lock is None:
         print("⛔ Another bot is already running on this account.", flush=True)
         return 1
     try:
-        bot.run(config.TOKEN)
+        asyncio.run(check()) if only_check else bot.run(config.TOKEN)
     except checks.Unsafe as e:
         print(f"⛔ Not starting: {e}", flush=True)
         return NEEDS_ATTENTION
@@ -228,4 +248,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(only_check="--check" in sys.argv[1:]))

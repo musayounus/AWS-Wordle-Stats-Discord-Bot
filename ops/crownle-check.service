@@ -1,0 +1,22 @@
+# /etc/systemd/system/crownle-check.service
+# Started by ops/upgrade.sh: can the next version start? It goes as far as the connection to
+# Discord and stops there, so it can't receive or store anything.
+[Unit]
+Description=Check the next version of the Crownle Discord bot
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+User=crownle
+# `next` is the version that is about to go live. Otherwise the same as crownle.service.
+WorkingDirectory=/opt/crownle/next
+EnvironmentFile=/etc/crownle/bot.env
+EnvironmentFile=/opt/crownle/next/release.env
+ExecStart=/opt/crownle/next/venv/bin/python bot.py --check
+StandardOutput=append:/var/log/wordle-bot/bot.log
+StandardError=append:/var/log/wordle-bot/bot.log
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full

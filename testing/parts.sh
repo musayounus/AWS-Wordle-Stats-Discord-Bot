@@ -3,7 +3,7 @@
 # Everything that records results or runs commands, on each of the dates below.
 DATED="test_guild_isolation.py test_admin.py test_lifecycle.py"
 # Slow enough to deserve a part of their own. No date in it depends on today.
-ALONE="test_migrations.py test_recovery.py test_startup.py test_upgrade.py"
+ALONE="test_migrations.py test_recovery.py test_startup.py test_upgrade.py test_upgrade_accidents.py"
 # Every other file with mandatory checks. testing/suite.py fails if a test file is not listed.
 PLAIN=$(sed -nE 's/^([^ #]+).*/\1/p' testing/checks.txt | grep -vxF "$(tr ' ' '\n' <<<"$DATED $ALONE")")
 

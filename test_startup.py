@@ -298,7 +298,7 @@ runpy.run_path("bot.py", run_name="__main__")
 """
 
 
-async def run_bot(url, identity, then="", token="synthetic", home=None):
+async def run_bot(url, identity, then="", token="synthetic", home=None, args=()):
     """The whole program in a process of its own, as systemd starts it. (status, output)"""
     env = {k: os.environ[k] for k in ("PATH", "PYTHONPATH", "TEST_ADMIN_DSN")}
     env |= {"DATABASE_URL": url, "DATABASE_IDENTITY": identity, "THEN": then or "pass"}
@@ -306,7 +306,7 @@ async def run_bot(url, identity, then="", token="synthetic", home=None):
         env["DISCORD_BOT_TOKEN"] = token
     env["HOME"] = home or tempfile.mkdtemp()    # where the lock is
     process = await asyncio.create_subprocess_exec(
-        sys.executable, "-c", RUN, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        sys.executable, "-c", RUN, *args, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     out = (await asyncio.wait_for(process.communicate(), 60))[0].decode()
     return process.returncode, out
 
@@ -330,6 +330,35 @@ async def check_the_exit_status_tells_systemd_what_to_do(dbs):
     both = sorted(await asyncio.gather(*(run_bot(url, identity, "__import__('time').sleep(4)", home=home) for _ in "ab")))
     assert [b[0] for b in both] == [0, 1] and "CONNECTED" in both[0][1], both
     assert both[1][1].strip() == "⛔ Another bot is already running on this account.", both[1][1]
+    await admin.close()
+
+
+async def check_the_check_goes_as_far_as_discord_and_no_further(dbs):
+    """`bot.py --check`, which ops/upgrade.sh relies on: 0 only if the bot would have connected."""
+    url, identity, admin = await ready_database(dbs)
+    before = await structure(admin), [await admin.fetch(f"SELECT * FROM {t}") for t in GUILD_TABLES]
+
+    async def check(url=url, identity=identity, **more):
+        return await run_bot(url, identity, args=["--check"], **more)
+
+    status, out = await check()
+    assert status == 0 and "Startup checks passed" in out and "CONNECTED" not in out, out[-900:]
+    assert (await structure(admin), [await admin.fetch(f"SELECT * FROM {t}") for t in GUILD_TABLES]) == before
+    for (got, out), (wanted, words) in zip(await asyncio.gather(
+            check(identity="1/2"), check(url=url.replace("@db:", "@db:1")), check(token=None)),
+            ((78, "Not starting"), (1, "has stopped"), (1, "has stopped"))):
+        assert got == wanted and words in out and "CONNECTED" not in out, out[-900:]
+    # A bot that is still running holds the lock, so the check can't pass next to it.
+    home = tempfile.mkdtemp()
+    running = asyncio.create_task(run_bot(url, identity, "__import__('time').sleep(6)", home=home))
+    await asyncio.sleep(3)
+    status, out = await check(home=home)
+    assert status == 1 and "Another bot is already running" in out, out
+    await running
+    # A quarantined bot goes online to say so. For an upgrade that is a failure.
+    await admin.execute(f"ALTER DATABASE {dbs.made[-1]} SET crownle.quarantine = 'verified today'")
+    status, out = await check()
+    assert status == 78 and "in quarantine" in out and "CONNECTED" not in out, out[-900:]
     await admin.close()
 
 

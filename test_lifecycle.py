@@ -10,6 +10,9 @@ import contextlib
 import datetime
 import io
 import logging
+import os
+import socket
+import tempfile
 import types
 
 import asyncpg
@@ -122,6 +125,33 @@ async def check_the_heartbeat_follows_the_database(w):
             vars(jobs[0]).update(change)
             assert_signal(await beat(), why)
             vars(jobs[0]).update(before)
+
+
+async def check_systemd_is_told_only_when_the_bot_works(w):
+    """What ops/upgrade.sh takes as its success: see Type=notify in ops/crownle.service."""
+    address = os.path.join(tempfile.mkdtemp(), "notify")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as systemd, healthy(w) as jobs:
+        systemd.bind(address)
+        systemd.setblocking(False)
+
+        def told():
+            try:
+                return systemd.recv(100)
+            except BlockingIOError:
+                return None
+
+        await beat()
+        assert told() is None, "only if systemd has asked"
+        os.environ["NOTIFY_SOCKET"] = address
+        try:
+            jobs[0].running = False
+            assert_signal(await beat(), "has stopped")
+            assert told() is None
+            jobs[0].running = True
+            assert_signal(await beat(), None)
+            assert told() == b"READY=1" and told() is None
+        finally:
+            del os.environ["NOTIFY_SOCKET"]
 
 
 REAL_NOW, HOUR = discord.utils.utcnow, datetime.timedelta(hours=1)

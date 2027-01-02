@@ -7,6 +7,10 @@ StartLimitIntervalSec=10min
 StartLimitBurst=5
 
 [Service]
+# "active" only once the bot has said that it works: connected, caught up, able to store a result.
+# That can take as long as Discord is away, so there is no time limit.
+Type=notify
+TimeoutStartSec=infinity
 User=crownle
 WorkingDirectory=/opt/crownle/current
 # The token and where the database server is: readable by root only.
