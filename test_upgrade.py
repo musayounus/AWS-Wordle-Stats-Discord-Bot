@@ -71,6 +71,9 @@ def end(process):
         pass
     process.wait()
 
+if verb == "is-enabled":
+    print("enabled" if (STATE / (unit + " enabled")).exists() else "disabled")
+    sys.exit()
 if verb == "show":
     known = unit in (OLD, SERVICE, CHECK)
     print(state(unit) if "ActiveState" in rest else "loaded" if known else "not-found")

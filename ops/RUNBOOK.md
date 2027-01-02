@@ -84,7 +84,7 @@ Once the bot is stopped, Ctrl+C is ignored. It ends by itself within a few minut
 | status 1, `Nothing has changed`, or a reason before `== build` | The bot was never stopped | |
 | status 1, `running again` | It failed before the point of no return. The old version is back, on its own database with everything that was in it | Read the reason above it. After `has changed since it was copied`, `somebody is connected` or a `timeout`, find out who started or used it, and run the upgrade again: it takes the new results along |
 | status 3, `live but not healthy` | It failed after the point of no return. **Don't start the old version** | See below |
-| status 4, `IT CAN'T STORE ANYTHING` | It failed before the point of no return, and the old database couldn't be opened again. The old version may be running, but every result is refused | Run `ops/upgrade.sh --reopen`. Then restart the service |
+| status 4, `IT MAY NOT STORE ANYTHING` | It failed before the point of no return, and the old database couldn't be opened again. The old version may be running, but every result is refused | Run `ops/upgrade.sh --reopen`. Then restart the service |
 | status 4, `IT DID NOT COME UP` | It failed before the point of no return, and the old version doesn't start either. **There may be no bot running** | `systemctl status` and the log of the service it names |
 | no answer, for example after a power cut | `readlink /opt/crownle/current` tells which version is live. The bot may be stopped | Start that one with `systemctl start crownle`. If there is no `current` yet, the previous service. Never both. The power may have gone in the moment between closing and switching, so run `ops/upgrade.sh --reopen` first: it does nothing if the database is open. Crownle refuses to start with a closed database and says `crownle_closed`. **The previous single-server bot doesn't check that:** it would start, and fail to store every result |
 
@@ -102,6 +102,11 @@ results until somebody opens it again.
 **Opening a closed database:** `ops/upgrade.sh --reopen`, and before the first upgrade is over the same with
 `OLD_SERVICE=…`. It opens only the database of the version that `current` names, or the one in
 `/opt/crownle/release.env` if there is no `current` yet. It refuses while an upgrade is running, and starts nothing.
+
+**If `current` is missing or isn't a link,** the script refuses to do anything once `crownle.service` has been enabled,
+which happens right after the first switch. The database from before the first upgrade is out of date by then and must
+stay closed. Find the version that was in use, normally the newest folder in `releases/` whose database has the latest
+results, and point `current` at it by hand.
 
 Closed means: every table has a trigger `crownle_closed` that refuses changes, for everybody. It can still be read,
 nothing else on the server is touched, and opening it leaves no trace. Only exactly these triggers and their

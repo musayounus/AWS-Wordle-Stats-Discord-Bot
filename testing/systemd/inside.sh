@@ -33,7 +33,7 @@ systemctl daemon-reload && systemctl enable -q --now wordle-bot
 
 upgrade() {     # WANTED_STATUS ARGS...
     local wanted=$1 status=0; shift
-    out=$(as deploy PYTHON=/usr/local/bin/python PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels PIP_NO_COMPILE=1 CROWNLE_WAIT="${WAIT:-60}" ${OLD:+OLD_SERVICE=$OLD} bash /opt/crownle/repo/ops/upgrade.sh "$@" 2>&1) || status=$?
+    out=$(as deploy PYTHON=/usr/local/bin/python PIP_NO_INDEX=1 PIP_FIND_LINKS=/wheels PIP_NO_COMPILE=1 CROWNLE_WAIT="${WAIT:-60}" ${OLD:+OLD_SERVICE=$OLD} /opt/crownle/repo/ops/upgrade.sh "$@" 2>&1) || status=$?
     [ "$status" = "$wanted" ] || { echo "$out"; tail -40 /var/log/wordle-bot/bot.log; echo "FAIL status $status, not $wanted"; exit 1; }
 }
 says() { grep -qF "$1" <<<"$out" || { echo "$out"; echo "FAIL it doesn't say: $1"; exit 1; }; }

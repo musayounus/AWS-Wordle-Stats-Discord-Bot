@@ -97,6 +97,7 @@ async def check_commands_to_systemd_that_go_wrong(m):
         assert status == status_ and (m.unit(OLD), m.unit(NEW)) == units and m.after_a_reboot() == reboot, (faults, status, out)
     (m.app / "current").unlink()
     m.faults()
+    m.systemctl("disable", NEW)
     status, out = m.upgrade("origin/main", OLD_SERVICE="wordel-bot.service")
     assert status == 1 and "wordel-bot.service is not installed" in out, out
 

@@ -176,6 +176,50 @@ async def check_a_switch_that_fails_changes_nothing(m):
         assert status == 0 and await has(m, m.in_use()["RDS_DBNAME"], 1985 + first), out
 
 
+async def check_after_the_switch_the_link_decides_nothing(m):
+    """The new version stored a result, then it broke, and somebody had changed `current`."""
+    m.uses(m.live, m.identity)
+    for first in (True, False):
+        unit, options, database = old_one(m, first)
+        was = m.current()
+        # It is there, and then it is as it was before.
+        (m.root / "bin/mv").write_text(f"#!/bin/bash\n/bin/mv \"$@\" && rm '{m.app}/current'\n"
+                                       + (f"ln -s '{was}' '{m.app}/current'\n" if was else ""))
+        (m.root / "bin/mv").chmod(0o755)
+        m.faults(f"start {NEW}=refused")
+        status, out = m.upgrade("origin/main", **options)
+        m.faults()
+        (m.root / "bin/mv").unlink()
+        assert status == 3 and "Going back" not in out and m.unit(unit) == "inactive", out
+        assert CLOSED in await refusal(plays(m, database, 1982))
+        (m.app / "current").unlink(missing_ok=True)
+        (m.app / "current").symlink_to(max((m.app / "releases").iterdir()))
+
+
+async def check_a_lost_link_is_not_a_first_upgrade(m):
+    """What was in use before the first upgrade is long out of date, and has to stay closed."""
+    m.uses(m.live, m.identity)
+    assert m.upgrade("origin/main")[0] == 1, "nobody said that it is the first one"
+    status, out = m.upgrade("origin/main", OLD_SERVICE=OLD)
+    assert status == 0, out
+    now = m.current()
+    m.calls(clear=True)
+    for what in ("lost", "a folder"):
+        (m.app / "current").unlink()
+        if what == "a folder":
+            (m.app / "current").mkdir()
+        for command in ("origin/main", "--reopen"):
+            for options in ({}, {"OLD_SERVICE": OLD}):
+                status, out = m.upgrade(command, **options)
+                assert status == 1 and "doesn't say which version is in use" in out, (what, command, options, out)
+        assert m.calls() == [] and m.unit(NEW) == "active"
+        assert CLOSED in await refusal(plays(m, m.live, 1981)), what
+        if what == "a folder":
+            (m.app / "current").rmdir()
+        (m.app / "current").symlink_to(now)
+    assert m.upgrade("origin/main")[0] == 0
+
+
 async def check_repairing_a_first_upgrade_that_ended_after_the_switch(m):
     """The repair is an ordinary upgrade. It must not leave a bot that is gone after a reboot."""
     for fault in (f"stop {OLD}=refused", f"enable {NEW}=refused"):
@@ -247,7 +291,10 @@ esac
 """ + f'exec bash {m.root}/bin/real-sudo "$@"\n')
         (m.root / "bin/real-sudo").write_text(SUDO)
         status, out = m.upgrade("origin/main", CROWNLE_WAIT="10", **options)
-        assert status == 4 and "IT CAN'T STORE ANYTHING" in out and "running again" not in out and m.current() == was, out
+        assert status == 4 and "IT MAY NOT STORE ANYTHING" in out and "running again" not in out and m.current() == was, out
+        # And if it is closed from the time before, and can't be opened at the start of the next attempt.
+        status, out = m.upgrade("origin/main", CROWNLE_WAIT="10", **options)
+        assert status == 4 and "IT MAY NOT STORE ANYTHING" in out and "== migrate" not in out, out
         (m.root / "bin/sudo").write_text(SUDO)
         (m.state / "closing").unlink()
         with quiet():
