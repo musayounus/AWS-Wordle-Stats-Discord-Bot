@@ -26,6 +26,7 @@ import pathlib
 import secrets
 import sys
 import tempfile
+import typing
 
 import asyncpg
 
@@ -59,15 +60,34 @@ async def hub():
         await conn.close()
 
 
+class Database(typing.NamedTuple):
+    identity: str | None = None
+    mark: str | None = None     # why it is not to be used, or None
+    made_here: bool = False     # by `copy` below. Only these may be deleted or moved out of the way
+
+    def copy_that(self, begins):
+        return self.made_here and self.mark.startswith(begins)
+
+
+NOTHING = Database()
+
+
 async def marks(conn):
-    """{database: (identity, quarantine mark or None)}"""
-    return {r["datname"]: (r["identity"], r["mark"]) for r in await conn.fetch("""
-        SELECT datname, (SELECT system_identifier FROM pg_control_system()) || '/' || d.oid AS identity,
-               COALESCE((SELECT option_value FROM pg_options_to_table(s.setconfig)
-                         WHERE option_name = 'crownle.quarantine'),
-                        CASE WHEN NOT datallowconn THEN 'unfinished, and closed to everyone' END) AS mark
-        FROM pg_database d LEFT JOIN pg_db_role_setting s ON s.setdatabase = d.oid AND s.setrole = 0
-        ORDER BY datname""")}
+    """{name: Database} for the whole server.
+
+    Our own mark names the database it was given to, so that no name, no closed door, no mark
+    set by hand and none that was taken along from another database passes for it.
+    """
+    found = {}
+    for name, identity, is_open, mark in await conn.fetch("""
+            SELECT datname, (SELECT system_identifier FROM pg_control_system()) || '/' || d.oid, datallowconn,
+                   (SELECT option_value FROM pg_options_to_table(s.setconfig) WHERE option_name = 'crownle.quarantine')
+            FROM pg_database d LEFT JOIN pg_db_role_setting s ON s.setdatabase = d.oid AND s.setrole = 0
+            ORDER BY datname"""):
+        text = (mark or "").removeprefix(f"copy {identity}: ")
+        found[name] = Database(identity, text, True) if text != (mark or "") else \
+            Database(identity, mark if mark is not None or is_open else "closed to everyone")
+    return found
 
 
 async def rehearsing(conn):
@@ -80,7 +100,9 @@ async def rehearsing(conn):
 
 
 async def mark(conn, name, text):
-    await conn.execute(f"ALTER DATABASE {quoted(name)} SET crownle.quarantine = '{text}'")
+    """Only for a database that this tool has just created, or that `marks` says it made."""
+    identity = (await marks(conn))[name].identity
+    await conn.execute(f"ALTER DATABASE {quoted(name)} SET crownle.quarantine = 'copy {identity}: {text}'")
 
 
 def new_name(kind):
@@ -141,7 +163,10 @@ def stop_on(found):
 
 @contextlib.asynccontextmanager
 async def copy(admin, kind, source, like):
-    """A new marked database that is removed again unless the block succeeds."""
+    """A new marked database that is removed again unless the block succeeds.
+
+    That it is ours to remove is certain here, because creating it under a new name worked.
+    """
     name = new_name(kind)
     await admin.execute(
         f"CREATE DATABASE {quoted(name)} OWNER {quoted(like['owner'])} TEMPLATE {quoted(source)} "
@@ -156,7 +181,7 @@ async def copy(admin, kind, source, like):
         try:
             await admin.execute(f"DROP DATABASE {quoted(name)} WITH (FORCE)")
         except Exception:
-            print(f"⚠️ Could not delete the unfinished copy {name}. It is in quarantine.", flush=True)
+            print(f"⚠️ Could not delete the unfinished copy {name}. Nobody can use it.", flush=True)
         raise
 
 
@@ -203,11 +228,11 @@ async def migrate_restored(name, home=None, approved=""):
     It stays in quarantine. Returns the new name.
     """
     async with hub() as admin:
-        text = (await marks(admin)).get(name, (None, None))[1] or ""
-        if not text.startswith(OLDER):
+        old = (await marks(admin)).get(name, NOTHING)
+        if not old.copy_that(OLDER):
             raise Failed(f"{name} is not a restored copy of an older version")
         async with migrated(admin, "restored", name, home, approved) as new:
-            await mark(admin, new, f"{VERIFIED}{text.removeprefix(OLDER)}, then migrated")
+            await mark(admin, new, f"{VERIFIED}{old.mark.removeprefix(OLDER)}, then migrated")
         return new
 
 
@@ -219,12 +244,12 @@ async def swap(name, live, identity):
         if live in SERVERS_OWN:
             raise Failed(f"{live} is the server's own database, and may hold more than Crownle")
         known = await marks(admin)
-        if name not in known and (known.get(live, (None, None))[1] or "").startswith(VERIFIED):
+        if name not in known and known.get(live, NOTHING).copy_that(VERIFIED):
             return None                                     # an earlier attempt got through
-        if not (known.get(name, (None, None))[1] or "").startswith(VERIFIED):
+        if not known.get(name, NOTHING).copy_that(VERIFIED):
             raise Failed(f"{name} is not a verified copy")
-        if live in known and known[live] != (identity, None):
-            raise Failed(f"{live} is not the database that is in use ({known[live][0]}, {known[live][1]})")
+        if live in known and known[live] != Database(identity):
+            raise Failed(f"{live} is not the database that is in use ({known[live].identity}, {known[live].mark})")
         # Judged as it is now, which corrections may have made different from its backup.
         conn = await connect(name)
         try:
@@ -248,10 +273,10 @@ async def undo(previous, live, identity):
     """Put the old database back, as long as the restored one was never used."""
     async with hub() as admin:
         known = await marks(admin)
-        if known.get(previous) != (identity, None):
+        if known.get(previous) != Database(identity):
             raise Failed(f"{previous} is not the database that was in use")
-        if not known.get(live, (None, None))[1]:
-            raise Failed(f"{live} is not in quarantine, so it may have been used")
+        if not known.get(live, NOTHING).made_here:
+            raise Failed(f"{live} is not a restored copy in quarantine, so it may have been used")
         name = new_name("restored")
         step("put back")
         async with admin.transaction():
@@ -262,14 +287,14 @@ async def undo(previous, live, identity):
 
 
 async def discard(name, live, identity):
-    """Delete a quarantined copy, as long as it is certain which database is the live one."""
+    """Delete a quarantined copy that was made here, as long as it is certain which database is the live one."""
     async with hub() as admin:
         known = await marks(admin)
-        if not live or not identity or known.get(live) != (identity, None):
+        if not live or not identity or known.get(live) != Database(identity):
             raise Failed(f"RDS_DBNAME and DATABASE_IDENTITY have to name the database in use, and {live or 'nothing'} "
                          f"({identity or 'no identity'}) is not one that is there and open. Nothing was deleted")
-        if name == live or name in SERVERS_OWN or not known.get(name, (None, None))[1]:
-            raise Failed(f"only a quarantined copy can be deleted here, and {name} is not one")
+        if name == live or name in SERVERS_OWN or not known.get(name, NOTHING).made_here:
+            raise Failed(f"only a quarantined copy can be deleted here, and nothing shows that {name} is one")
         await admin.execute(f"DROP DATABASE {quoted(name)}")
 
 
@@ -387,15 +412,15 @@ async def upgrade(live, identity, home=None, approved=""):
         async with migrated(admin, "live", live, home, approved) as name:
             step("open")
             await admin.execute(f"ALTER DATABASE {quoted(name)} RESET crownle.quarantine")
-            return name, (await marks(admin))[name][0]
+            return name, (await marks(admin))[name].identity
 
 
 async def main(command="status", *args):
     live, identity = os.environ.get("RDS_DBNAME"), os.environ.get("DATABASE_IDENTITY")
     if command == "status":
         async with hub() as admin:
-            for name, (number, text) in (await marks(admin)).items():
-                print(f"{name:45} {number:30} {'quarantined: ' + text if text else ''}"
+            for name, (number, text, ours) in (await marks(admin)).items():
+                print(f"{name:45} {number:30} {'quarantined: ' if ours else 'not a copy of ours: ' if text else ''}{text or ''}"
                       + ("  <- in use" if (name, number) == (live, identity) else ""))
     elif command == "restore":
         name = await restore(args[0], args[1] if len(args) > 1 else identity)

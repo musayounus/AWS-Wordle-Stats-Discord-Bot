@@ -158,6 +158,7 @@ test_recovery.py
     check_which_older_backups_can_be_brought_up_to_date
     check_what_a_swap_refuses
     check_nothing_is_deleted_while_it_is_unclear_what_is_live
+    check_only_what_was_made_here_is_deleted_or_renamed
     check_corrections_after_a_restore
     check_an_older_backup_of_the_same_run
     check_an_upgrade_leaves_the_live_database_alone

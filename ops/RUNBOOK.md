@@ -192,7 +192,9 @@ Two limits:
   Pointing it at a copy is a decision for the owner, by hand, and only before the first upgrade is over.
 
 **Quarantine** is a setting that PostgreSQL keeps with the database, through renames and restarts.
-Only a superuser can change it, and no setting of a role or a session can hide it from the bot. The bot
+Only a superuser can change it, and no setting of a role or a session can hide it from the bot.
+The tool's own marks also name the number of the database they were given to. Only that proves that the
+tool made it: a name, a mark set by hand, or being closed to connections doesn't. The bot
 checks it on every new connection. If it finds one at
 start, it goes online without any database, and answers every command with "My data is being
 checked". The alarm goes off.
@@ -214,7 +216,8 @@ by hand with the owner. Don't remove the mark to get going again.
 
 | If it is interrupted | Result | Then |
 |---|---|---|
-| While creating, loading, migrating or comparing | A copy marked `unfinished`. Before it is marked, nobody can connect to it | `discard` it |
+| While creating the copy | A database that nobody can connect to, without a mark. Nothing shows who made it | By hand: see *Deleting a database* |
+| While loading, migrating or comparing | A copy marked `unfinished` | `discard` it |
 | During the swap | Both names as before | Run `swap` again |
 | After the swap | The restored database has the live name, and is in quarantine | `undo PREVIOUS` to go back |
 
@@ -231,7 +234,8 @@ by hand with the owner. Don't remove the mark to get going again.
 
 ## Deleting a database
 
-- A quarantined copy: `python -m db.recovery discard NAME`. It refuses everything else, and refuses to
+- A quarantined copy: `python -m db.recovery discard NAME`. It refuses everything that the tool can't show
+  it made itself (`status` lists those as `not a copy of ours`), and refuses to
   delete anything at all unless `RDS_DBNAME` and `DATABASE_IDENTITY` name a database that is there and
   open. If the live one is lost, or has been swapped, its copies may be all there is.
 - A previous version's database: by hand, and only after looking. List what is in it, check that

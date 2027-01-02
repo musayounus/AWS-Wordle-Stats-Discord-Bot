@@ -418,9 +418,11 @@ async def check_being_killed_at_any_step_of_a_restore(p):
             assert not left, target
         elif target == "mark":
             # Created, and not marked yet: nobody can connect to it at all.
-            assert list(marks.values()) == ["unfinished, and closed to everyone"]
+            assert list(marks.values()) == ["closed to everyone"]
             for admin in (False, True):
                 assert "not currently accepting" in await refusal(asyncpg.connect(p.dsn(left[0], admin)))
+            # Nor does anything show who made it, so deleting it is for a person who has looked.
+            assert "nothing shows that" in await refusal(recovery.discard(left[0], p.live, p.identity))
         else:
             assert len(left) == 1 and marks[left[0]].startswith("verified" if target == "done" else "unfinished"), target
             assert await p.usable(left[0]) == "quarantined"
@@ -525,7 +527,8 @@ async def check_being_killed_while_migrating_a_restored_copy(p):
         known = await p.copies()
         await killed_at(p, target, "migrate", old, HOME, approval)
         for left in set(await p.copies()) - set(known):
-            assert (await recovery.marks(p.admin))[left][1].startswith("unfinished"), target
+            there = (await recovery.marks(p.admin))[left]
+            assert there.copy_that("unfinished") or (target, there.mark) == ("mark", "closed to everyone"), (target, there)
             assert "not a verified copy" in await refusal(recovery.swap(left, source, identity)), target
         assert await p.everything(old) == before, target
     with quiet():
@@ -648,6 +651,59 @@ async def check_nothing_is_deleted_while_it_is_unclear_what_is_live(p):
         assert await killed_at(p, "", "discard", target) == ""
     assert await p.copies() == []
     await p.untouched()
+
+
+async def check_only_what_was_made_here_is_deleted_or_renamed(p):
+    """A database of somebody else's can be closed, marked or named like a copy of ours."""
+    with quiet():
+        copy = await recovery.restore(await p.back_up(), p.identity)
+    text = await p.admin.fetchval("SELECT option_value FROM pg_db_role_setting, pg_options_to_table(setconfig) "
+                                  "WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = $1)", copy)
+    made = {}
+    for kind, *settings in (
+        ("closed", "ALLOW_CONNECTIONS false"),
+        ("quarantined by hand", "SET crownle.quarantine = 'do not use'"),
+        ("marked in our words", "SET crownle.quarantine = 'verified against 0123456789abcdef of 2027-01-01T00:00:00'"),
+        ("with the mark of a real copy", f"SET crownle.quarantine = '{text}'"),     # pg_dumpall takes it along
+        ("all of it", f"SET crownle.quarantine = '{text}'", "ALLOW_CONNECTIONS false"),
+    ):
+        dsn = await p.create()
+        c = await asyncpg.connect(dsn)
+        await c.execute("CREATE TABLE invoices (n INT); INSERT INTO invoices VALUES (1)")
+        await c.close()
+        name = p.made[-1] = f"crownle_restored_20270101_000000_{len(made):04}"
+        await p.admin.execute(f"ALTER DATABASE {dsn.rsplit('/', 1)[1]} RENAME TO {name}")
+        for setting in settings:
+            await p.admin.execute(f"ALTER DATABASE {name} {setting}")
+        made[name] = kind
+
+    async def server():
+        return [str(r) for r in await p.admin.fetch(
+            "SELECT d.*, s.setconfig FROM pg_database d LEFT JOIN pg_db_role_setting s ON s.setdatabase = d.oid ORDER BY d.oid")]
+
+    before = await server()
+    for name, kind in made.items():
+        for attempt, why in ((recovery.discard(name, p.live, p.identity), "nothing shows that"),
+                             (recovery.swap(name, p.live, p.identity), "not a verified copy"),
+                             (recovery.swap("nothing", name, p.identity), "not a verified copy"),
+                             (recovery.swap(copy, name, p.identity), "not the database that is in use"),
+                             (recovery.undo(p.live, name, p.identity), "not a restored copy"),
+                             (recovery.undo(name, p.live, p.identity), "not the database that was in use"),
+                             (recovery.migrate_restored(name), "not a restored copy")):
+            assert why in await refusal(attempt), (kind, why)
+            assert await server() == before, kind
+    for name in made:
+        await p.admin.execute(f"ALTER DATABASE {name} ALLOW_CONNECTIONS true")
+        c = await asyncpg.connect(p.dsn(name, admin=True))
+        assert await c.fetchval("SELECT n FROM invoices") == 1
+        await c.close()
+    await recovery.discard(copy, p.live, p.identity)        # which is really one
+    assert await p.copies() == []
+    # An upgrade's copy stops being one when it is opened: from then on it has results of its own.
+    with quiet():
+        name, _ = await recovery.upgrade(p.live, p.identity)
+    await p.admin.execute(f"ALTER DATABASE {name} SET crownle.quarantine = 'suspected exposure'")
+    assert "nothing shows that" in await refusal(recovery.discard(name, p.live, p.identity))
 
 
 async def check_corrections_after_a_restore(p):

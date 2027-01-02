@@ -102,8 +102,8 @@ finish() {
         exit 3 ;;
     esac
 }
+mkdir "$new"         # fails if it exists: then it isn't ours to remove
 trap finish EXIT
-mkdir "$new"
 git archive "$sha" | tar -x -C "$new"
 "$PYTHON" -m venv "$new/venv"
 "$new/venv/bin/python" -m pip install -q --disable-pip-version-check --require-hashes -r "$new/requirements.txt"

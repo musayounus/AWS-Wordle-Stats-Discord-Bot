@@ -356,6 +356,12 @@ async def check_a_version_that_cannot_be_built_never_stops_the_bot(m):
         m.undo_commit()
     status, out = m.upgrade("origin/nowhere")
     assert status == 1 and m.calls() == [], out
+    # A folder with the new one's name is somebody's, perhaps the version in use. It isn't cleaned up.
+    (m.root / "bin/date").write_text(f"#!/bin/bash\necho {old.name.rsplit('-', 1)[0]}\n")
+    (m.root / "bin/date").chmod(0o755)
+    status, out = m.upgrade("origin/main")
+    assert status == 1 and "File exists" in out and m.calls() == [] and m.running(), out
+    assert m.files(old) == kept and m.current() == old
 
 
 async def check_every_failure_before_discord_goes_back(m):
