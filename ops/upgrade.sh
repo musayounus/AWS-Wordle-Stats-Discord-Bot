@@ -29,9 +29,18 @@ OLD_SERVICE=${OLD_SERVICE:-$SERVICE}        # differs the first time only
 
 exec 9> "$ROOT/upgrade.lock"
 flock -n 9 || { echo "another upgrade is running"; exit 1; }
-old=$(readlink "$ROOT/current" || true)
-if [ -n "$old" ] && [ "$OLD_SERVICE" != "$SERVICE" ]; then
-    echo "$SERVICE has taken over already. Leave out OLD_SERVICE: $OLD_SERVICE must never run again."
+old=
+if [ -L "$ROOT/current" ]; then
+    old=$(readlink "$ROOT/current")
+    if [ "$OLD_SERVICE" != "$SERVICE" ]; then
+        echo "$SERVICE has taken over already. Leave out OLD_SERVICE: $OLD_SERVICE must never run again."
+        exit 1
+    fi
+# Without the link this may be the first upgrade, or the link was lost. Then the first database is
+# an old one that must stay closed. So it has to be said, and $SERVICE must never have been enabled.
+elif [ -e "$ROOT/current" ] || [ "$OLD_SERVICE" = "$SERVICE" ] ||
+        [ "$(systemctl is-enabled "$SERVICE" 2>/dev/null)" != disabled ]; then
+    echo "$ROOT/current doesn't say which version is in use, and this isn't a first upgrade with OLD_SERVICE. See ops/RUNBOOK.md."
     exit 1
 fi
 # RDS_DBNAME and DATABASE_IDENTITY of the database in use, and CROWNLE_REVISION of the version
@@ -99,10 +108,15 @@ side=building
 closing=
 finish() {
     set +e
-    # Switching itself can fail. It is the link that counts: nothing was started yet if it is as it was.
-    if [ $side = new ] && { { [ -n "$old" ] && [ "$(readlink "$ROOT/current")" = "$old" ]; } ||
-                            { [ -z "$old" ] && [ ! -L "$ROOT/current" ] && [ ! -e "$ROOT/current" ]; }; }; then
-        side=old
+    # The switch itself failed. Nothing was started yet, and if the link is as it was, nothing changed.
+    # Once it has worked, what becomes of the link later says nothing any more.
+    if [ $side = switching ]; then
+        side=new
+        if [ -n "$old" ]; then
+            [ "$(readlink "$ROOT/current")" != "$old" ] || side=old
+        else
+            [ -L "$ROOT/current" ] || [ -e "$ROOT/current" ] || side=old
+        fi
     fi
     case $side in
     building)
@@ -114,7 +128,7 @@ finish() {
         sudo systemctl stop "$CHECK"
         if [ -n "$closing" ] && ! as_postgres db.recovery reopen; then
             start "$OLD_SERVICE"
-            echo "!! IT CAN'T STORE ANYTHING: $RDS_DBNAME is still closed. Look at it now: ops/RUNBOOK.md, \`reopen\`."
+            echo "!! IT MAY NOT STORE ANYTHING: $RDS_DBNAME could not be opened again. Look at it now: see ops/RUNBOOK.md."
             exit 4
         fi
         [ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl enable -q "$OLD_SERVICE"
@@ -144,7 +158,9 @@ trap '' HUP INT TERM
 side=old
 echo "== stop and back up (from here on, Ctrl+C is ignored)"
 stop "$OLD_SERVICE"
-as_postgres db.recovery reopen      # if the last attempt was cut off just before its switch: see below
+closing=yes                         # if the last attempt was cut off just before its switch: see below
+as_postgres db.recovery reopen
+closing=
 as_postgres db.backup "$BACKUPS"
 
 echo "== migrate a copy"
@@ -165,8 +181,9 @@ closing=yes
 as_postgres db.recovery close "$copied"
 
 echo "== switch: from here on there is no way back"
-side=new
+side=switching
 mv -T "$ROOT/next" "$ROOT/current"
+side=new
 sync -f "$ROOT"                     # before the first result, so that a power cut can't undo it
 sudo systemctl enable -q "$SERVICE"         # before anything that can fail, so that a repair needn't think of it
 stop "$OLD_SERVICE"                 # if it was started in the last moment: it is still the old version

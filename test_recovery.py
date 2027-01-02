@@ -916,10 +916,35 @@ async def check_closing_the_old_database(p):
         with quiet():
             await close()
         conn = await backup.connect(p.live)
-        await conn.execute("CREATE TRIGGER audit BEFORE INSERT ON fails EXECUTE FUNCTION crownle_closed()")
-        theirs = await whole(p.live)
-        assert "depend" in await refusal(recovery.reopen(p.live, p.identity)) and await whole(p.live) == theirs
-        await conn.execute("DROP TRIGGER audit ON fails")
+        ours = "CREATE TRIGGER crownle_closed BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON {} EXECUTE FUNCTION crownle_closed()"
+        for made, removed in (
+            ("CREATE TRIGGER audit BEFORE INSERT ON fails EXECUTE FUNCTION crownle_closed()", "DROP TRIGGER audit ON fails"),
+            ("CREATE TABLE theirs (n INT); " + ours.format("theirs"), "DROP TABLE theirs"),
+            ("CREATE SCHEMA theirs; CREATE TABLE theirs.scores (n INT); " + ours.format("theirs.scores"), "DROP SCHEMA theirs CASCADE"),
+            ("DROP TRIGGER crownle_closed ON fails; CREATE TRIGGER crownle_closed AFTER INSERT ON fails "
+             "EXECUTE FUNCTION crownle_closed()", "DROP TRIGGER crownle_closed ON fails; " + ours.format("fails")),
+        ):
+            await conn.execute(made)
+            theirs = await whole(p.live)
+            assert "isn't ours alone" in await refusal(recovery.reopen(p.live, p.identity)), made
+            assert await whole(p.live) == theirs, made
+            await conn.execute(removed)
+        # A table that an extension brought along is allowed, and is not ours to close.
+        await recovery.reopen(p.live, p.identity)
+        await conn.execute("CREATE TABLE brought (n INT); INSERT INTO pg_depend VALUES ('pg_class'::regclass, 'brought'::regclass, 0, "
+                           "'pg_extension'::regclass, (SELECT oid FROM pg_extension WHERE extname = 'plpgsql'), 0, 'e')")
+        await conn.close()
+        copied = await copied_now(p)
+        await close()
+        conn = await backup.connect(p.live)
+        await conn.execute("INSERT INTO brought VALUES (1)")
+        await recovery.reopen(p.live, p.identity)
+        await conn.execute("DELETE FROM pg_depend WHERE objid = 'brought'::regclass AND deptype = 'e'; DROP TABLE brought")
+        await conn.close()
+        copied = await copied_now(p)
+        with quiet():
+            await close()
+        conn = await backup.connect(p.live)
         await conn.close()
         bot = await asyncpg.connect(p.dsn(p.live))
         admin = await asyncpg.connect(p.dsn(p.live, admin=True))

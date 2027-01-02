@@ -36,6 +36,7 @@ import asyncpg
 from db import checks
 from db.backup import FOLDER, KEEP, STAMP, Failed, connect, describe, in_short, run, sequences, sha256, utcnow
 from db.migrate import migrate
+from utils.guild_data import GUILD_TABLES
 
 HUB = "template1"       # where to stand while databases are created and renamed
 SERVERS_OWN = ("postgres", "template0", "template1")
@@ -442,6 +443,7 @@ async def upgrade(live, identity, home=None, approved=""):
             return name, (await marks(admin))[name].identity
 
 
+TABLES = [*GUILD_TABLES, *checks.SHARED_TABLES]
 REFUSES = " BEGIN RAISE EXCEPTION 'an upgrade has replaced this database: it stores nothing any more'; END "
 
 
@@ -459,7 +461,8 @@ async def close(live, identity, copied):
         async with conn.transaction():
             await conn.execute("SET LOCAL lock_timeout = '5s'")
             await conn.execute("SET LOCAL synchronous_commit = on")         # closed also after a power cut
-            tables = [quoted(r[0]) for r in await conn.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")]
+            tables = [r[0] for r in await conn.fetch(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1)", TABLES)]
             step("lock")
             await conn.execute(f"LOCK TABLE {', '.join(tables)} IN SHARE ROW EXCLUSIVE MODE")
             if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() "
@@ -490,10 +493,14 @@ async def reopen(live, identity):
                 return
             if ours["prosrc"] != REFUSES:
                 raise Failed(f"crownle_closed() in {live} is not what `close` makes, so it isn't ours to remove")
-            for (table,) in await conn.fetch("SELECT tgrelid::regclass::text FROM pg_trigger "
-                                             "WHERE tgfoid = $1 AND tgname = 'crownle_closed'", ours["oid"]):
-                await conn.execute(f"DROP TRIGGER crownle_closed ON {table}")
-            await conn.execute("DROP FUNCTION public.crownle_closed()")     # fails if anything else uses it
+            used = await conn.fetch("SELECT relname, relnamespace = 'public'::regnamespace AND relname = ANY($2) "
+                                    "AND tgname = 'crownle_closed' AND tgtype = 62 AS ours "       # as `close` makes them
+                                    "FROM pg_trigger JOIN pg_class c ON c.oid = tgrelid WHERE tgfoid = $1", ours["oid"], TABLES)
+            if not all(r["ours"] for r in used):
+                raise Failed(f"something else in {live} uses crownle_closed(), so it isn't ours alone to remove")
+            for r in used:
+                await conn.execute(f"DROP TRIGGER crownle_closed ON public.{r['relname']}")
+            await conn.execute("DROP FUNCTION public.crownle_closed()")     # fails if anything but a trigger uses it
     finally:
         await conn.close()
 
