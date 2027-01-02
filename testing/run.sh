@@ -26,7 +26,8 @@ LOGS=$(mktemp -d)
 # The tracked files as they are in the working copy, without touching the real index.
 CODE=(bot.py config.py requirements.in requirements.txt aws cogs db ops testing utils known_defects.py ':(glob)test_*.py')
 index=$(git rev-parse --absolute-git-dir)/$RUN.index
-cp "$(git rev-parse --git-path index)" "$index"
+# With its time: that is how Git notices a file changed in the same second, to the same length.
+cp -p "$(git rev-parse --git-path index)" "$index"
 TREE=$(GIT_INDEX_FILE=$index git -c core.safecrlf=false add -u && GIT_INDEX_FILE=$index git write-tree)
 rm -f "$index"
 if [ "${1:-}" = "--files" ]; then
