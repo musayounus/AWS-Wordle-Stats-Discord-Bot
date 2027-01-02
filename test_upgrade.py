@@ -286,7 +286,16 @@ async def check_the_first_and_the_next_upgrade(m):
     assert m.calls(clear=True) == [
         f"stop {OLD}", f"start {CHECK}", f"disable {OLD}", f"stop {OLD}", f"enable {NEW}", f"start {NEW}"]
     assert (m.unit(OLD), m.unit(NEW)) == ("inactive", "active") and m.after_a_reboot() == [NEW]
-    assert await m.everything(source) == before, "the old bot can start again at any time"
+    assert await m.everything(source) == before, "every row is still there"
+    # But nothing is added to it, also if somebody starts the old bot by hand.
+    conn = await asyncpg.connect(m.dsn(source))
+    try:
+        await conn.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
+                           "VALUES (1, 'Sam', 1801, '2026-05-25', 4)")
+        raise AssertionError("the old database still takes results")
+    except asyncpg.RaiseError as e:
+        assert "replaced this database" in str(e)
+    await conn.close()
     first, settings = m.current(), m.in_use()
     conn = await asyncpg.connect(m.dsn(settings["RDS_DBNAME"]))
     await checks.guard(conn, settings["DATABASE_IDENTITY"])

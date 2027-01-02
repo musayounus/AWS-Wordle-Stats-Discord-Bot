@@ -1,0 +1,217 @@
+"""Self-check: a result is never stored in the old database without being taken along.
+
+Run: testing/run.sh -- python test_upgrade_switch.py
+
+The old version is started, or somebody writes, at the worst moments of an upgrade. With the
+same stand-ins as test_upgrade.py. No write here has a time limit: each waits as long as it has to.
+"""
+import asyncio
+import subprocess
+import sys
+
+import asyncpg
+
+from db import recovery
+from test_recovery import quiet, refusal
+from test_upgrade import NEW, OLD, SUDO, Machine
+
+CLOSED = "stores nothing any more"
+# Takes the place of `python -m db.recovery close`. While it has the database locked, the old
+# version is started and somebody stores a result, which then waits for the lock. Then this happens:
+DRIVER = """
+import asyncio, os, pathlib, signal, subprocess, sys
+sys.path.insert(0, os.getcwd())
+from db import backup, recovery
+live, unit, what, folder = os.environ["RDS_DBNAME"], UNIT, WHAT, pathlib.Path(os.environ["STATE"])
+say = recovery.step
+
+def step(name):
+    say(name)
+    if name == "close":
+        subprocess.run(["systemctl", "start", unit], check=True)
+        writer = subprocess.Popen(["psql", "-X", "-d", live, "-c", SQL], stdout=open(folder / "said", "w"),
+                                  stderr=subprocess.STDOUT, start_new_session=True)
+        ask = ("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = '%s' AND wait_event_type = 'Lock' "
+               "AND application_name = 'psql'" % live)
+        while backup.run("psql", "-XAtd", "template1", "-c", ask).strip() != "1":
+            pass
+        if what == "the writer dies":
+            writer.kill()
+        if what == "the second stop fails":
+            (folder / "faults").write_text("stop %s=refused" % unit)
+    if (name, what) in (("before the commit", "killed before it is closed"), ("closed", "killed after it is closed")):
+        os.kill(os.getpid(), signal.SIGKILL)
+
+recovery.step = step
+asyncio.run(recovery.main(*sys.argv[1:]))
+"""
+DRIVEN = """#!/bin/bash
+while [ $# -gt 0 ]; do case $1 in -n) shift;; -u) shift 2;; *) break;; esac; done
+case "$*" in *"-m db.recovery close "*) exec "${@:1:$#-4}" "$STATE/driver.py" "${@: -2}" ;; esac
+exec "$@"
+"""
+
+
+def old_one(m, first):
+    """(its service, what the script has to be told, its database)"""
+    return (OLD, {"OLD_SERVICE": OLD}, m.live) if first else (NEW, {}, m.in_use()["RDS_DBNAME"])
+
+
+async def plays(m, database, number):
+    """A result that the version in use stores."""
+    conn = await asyncpg.connect(m.dsn(database))
+    await conn.execute("SELECT set_config('app.guild_id', '999', false)")
+    await conn.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
+                       "VALUES (1, 'Sam', $1, '2026-09-01', 2)", number)
+    await conn.close()
+
+
+async def has(m, database, number):
+    conn = await asyncpg.connect(m.dsn(database, admin=True))
+    found = await conn.fetchval("SELECT COUNT(*) FROM scores WHERE wordle_number = $1", number)
+    await conn.close()
+    return found == 1
+
+
+async def check_a_result_stored_while_upgrading_is_never_left_behind(m):
+    """The old one is started, stores a result and is stopped again, all before anyone looks at it.
+
+    Nobody would find it running. So the database itself has to show it, whenever it happened.
+    """
+    number = 1950
+    for first in (True, False):
+        if first:
+            m.uses(m.live, m.identity)
+        unit, options = (OLD, {"OLD_SERVICE": OLD}) if first else (NEW, {})
+        # After the copy was made, for the first one: a result that is in time for it is no accident.
+        for moment in ("== check", "== migrate", "== open", *(() if first else ("== migrate a copy", "== copy", "== mark"))):
+            was, database, number = m.current(), m.live if first else m.in_use()["RDS_DBNAME"], number + 1
+            process = subprocess.Popen(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(**options),
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            for line in process.stdout:
+                if line.strip() == moment or line.startswith("== check") and moment == "== check":
+                    break
+            m.systemctl("start", unit)
+            await plays(m, database, number)
+            m.systemctl("stop", unit)
+            rest = process.stdout.read()
+            status = process.wait(60)
+            assert await has(m, database, number), moment
+            if moment == "== check":                        # long after it was copied
+                assert status == 1 and "has changed since it was copied" in rest and "== switch" not in rest, rest
+            if status == 0:                                 # it was in time to be copied
+                assert not first and await has(m, m.in_use()["RDS_DBNAME"], number), (moment, rest)
+            else:
+                assert status == 1 and "running again" in rest and m.current() == was and m.unit(unit) == "active", (moment, rest)
+                assert not first or m.after_a_reboot() == [OLD], moment
+        status, out = m.upgrade("origin/main", **options)
+        assert status == 0, out
+        for n in range(1951, number + 1):
+            assert await has(m, m.in_use()["RDS_DBNAME"], n), "the next attempt takes all of them along"
+
+
+async def check_a_write_that_waits_during_the_switch(m):
+    """It was sent in time, and nobody answers it until the old database is given up, or isn't."""
+    (m.root / "bin/sudo").write_text(DRIVEN)
+    m.uses(m.live, m.identity)
+    number = 1970
+    for first in (True, False):
+        for what, status in (("killed before it is closed", 1), ("killed after it is closed", 1), ("the second stop fails", 3),
+                             ("the writer dies", 0), ("", 0)):
+            if first and m.current():
+                (m.app / "current").unlink()                # as if it were the first upgrade again
+                m.systemctl("enable", OLD)
+                m.systemctl("disable", NEW)
+                with quiet():
+                    await recovery.reopen(m.live, m.identity)
+            unit, options, database = old_one(m, first)
+            number += 1
+            before = await m.everything(database)
+            sql = ("INSERT INTO scores (guild_id, user_id, username, wordle_number, date, attempts) "
+                   f"VALUES (999, 1, 'Sam', {number}, '2026-09-01', 2)")
+            (m.state / "driver.py").write_text(
+                f"UNIT, WHAT, SQL = {unit!r}, {what!r}, {sql!r}\n" + DRIVER)
+            got, out = m.upgrade("origin/main", **options)
+            m.faults()
+            while await m.admin.fetchval("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = $1 "
+                                         "AND application_name = 'psql'", database):
+                await asyncio.sleep(0.05)
+            case, said = (first, what), (m.state / "said").read_text()
+            assert got == status, (case, out)
+            if status == 1:
+                # It is open, in use, and has every result that was accepted.
+                assert "running again" in out and m.unit(unit) == "active" and "== switch" not in out, (case, out)
+                assert await has(m, database, number) == (what == "killed before it is closed"), case
+                assert ("INSERT 0 1" in said) == (what == "killed before it is closed"), (case, said)
+                await plays(m, database, number + 100)
+            else:
+                assert await m.everything(database) == before, case
+                assert CLOSED in said or what == "the writer dies", (case, said)
+                assert m.in_use()["RDS_DBNAME"] != database and CLOSED in await refusal(plays(m, database, number)), case
+                # Once it can't be stopped, the new one isn't started next to it. Nothing goes back either.
+                assert m.unit(NEW) == ("active" if status == 0 else "inactive") or (status, first) == (3, False), case
+                assert "Going back" not in out and ("could not be stopped" in out) == (status == 3), (case, out)
+            m.systemctl("stop", OLD)
+            m.systemctl("stop", NEW)
+    status, out = m.upgrade("origin/main")
+    assert status == 0, out
+
+
+async def check_a_power_cut_between_closing_and_switching(m):
+    """The one moment at which no version can store anything. It is loud, and one command ends it."""
+    m.uses(m.live, m.identity)
+    for first in (True, False):
+        unit, options, database = old_one(m, first)
+        identity = m.identity if first else m.in_use()["DATABASE_IDENTITY"]
+        was, before = m.current(), await m.everything(database)
+        (m.root / "bin/mv").write_text("#!/bin/bash\nkill -9 0\n")          # everything the script started, and itself
+        (m.root / "bin/mv").chmod(0o755)
+        process = subprocess.run(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(**options), start_new_session=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        assert process.returncode == -9 and "== switch" in process.stdout and m.current() == was, process.stdout
+        assert CLOSED in await refusal(plays(m, database, 1990))
+        if not first:
+            m.systemctl("start", NEW)
+            while m.unit(NEW) == "activating":
+                await asyncio.sleep(0.1)
+            assert m.unit(NEW) == "failed" and "crownle_closed" in m.log.read_text(), "it says what is wrong"
+        with quiet():
+            await recovery.reopen(database, identity)
+        assert await m.everything(database) == before
+        await plays(m, database, 1990 + first)
+        (m.root / "bin/mv").unlink()
+        # The same when the script itself goes back, and can't open it again.
+        (m.root / "bin/sudo").write_text("""#!/bin/bash
+case "$*" in
+    *"db.recovery close "*) touch "$STATE/closing"; """ + f"bash {m.root}/bin/real-sudo" + """ "$@"; exit 1 ;;
+    *"db.recovery reopen") [ ! -e "$STATE/closing" ] || exit 1 ;;
+esac
+""" + f'exec bash {m.root}/bin/real-sudo "$@"\n')
+        (m.root / "bin/real-sudo").write_text(SUDO)
+        status, out = m.upgrade("origin/main", CROWNLE_WAIT="10", **options)
+        assert status == 4 and "IT CAN'T STORE ANYTHING" in out and "running again" not in out and m.current() == was, out
+        (m.root / "bin/sudo").write_text(SUDO)
+        (m.state / "closing").unlink()
+        with quiet():
+            await recovery.reopen(database, identity)
+        status, out = m.upgrade("origin/main", **options)
+        assert status == 0 and await has(m, m.in_use()["RDS_DBNAME"], 1990 + first), out
+    # Whoever doesn't look, and just runs the upgrade again, gets there too.
+    (m.root / "bin/mv").write_text("#!/bin/bash\nkill -9 0\n")
+    subprocess.run(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(), start_new_session=True, capture_output=True)
+    assert CLOSED in await refusal(plays(m, m.in_use()["RDS_DBNAME"], 1992))
+    (m.root / "bin/mv").unlink()
+    status, out = m.upgrade("origin/main")
+    assert status == 0, out
+
+
+async def main(*only):
+    for name, check in list(globals().items()):
+        if name.startswith("check_") and (not only or name in only):
+            async with Machine() as m:
+                await check(m)
+            print("ok ", name, flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main(*sys.argv[1:]))

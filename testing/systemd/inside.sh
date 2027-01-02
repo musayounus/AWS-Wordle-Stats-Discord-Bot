@@ -68,6 +68,11 @@ fi
 upgrade 0 origin/main 999 "$approval"; says "== done"
 is wordle-bot inactive disabled; is crownle active enabled; [ "$(results)" = $rows ]
 echo "ok  the approved one replaces it, also after a reboot"
+systemctl start wordle-bot
+said=$(psql -X -h 127.0.0.1 -U crownle wordle -c "INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES (1, 'Sam', 1802, '2026-05-26', 4)" 2>&1) || true
+grep -q "stores nothing any more" <<<"$said" || { echo "FAIL the old database said: $said"; exit 1; }
+systemctl stop wordle-bot
+echo "ok  the old bot, started by hand, can't store anything in the old database"
 unset OLD
 
 if [ "$1" = going-live ]; then

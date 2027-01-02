@@ -802,56 +802,120 @@ async def listed(p, attempt):
     return pathlib.Path(file).read_text(encoding="utf-8").splitlines(), number
 
 
-async def check_holding_the_old_database_still(p):
-    """Nobody can change it between the last look at it and the switch to the new one."""
-    async def upgraded():
-        with quiet() as out:
-            await recovery.main("upgrade")
-        return re.search("COPIED=([0-9a-f]{64})", out.getvalue())[1]
+SAM = ("INSERT INTO scores (guild_id, user_id, username, wordle_number, date, attempts) "
+       "VALUES (999, 1, 'Sam', 1801, '2026-05-25', 3)")
 
-    insert = ("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
-              "VALUES (1, 'Sam', 1801, '2026-05-25', 3)")
-    bot = None
+
+async def copied_now(p):
+    """An upgrade's copy of the live database, as ops/upgrade.sh is told about it."""
+    with quiet() as out:
+        await recovery.main("upgrade")
+    return re.search("COPIED=([0-9a-f]{64})", out.getvalue())[1]
+
+
+async def whole(name):
+    """Everything there is to compare, with triggers and functions."""
+    conn = await backup.connect(name)
+    try:
+        return await recovery.state(conn)
+    finally:
+        await conn.close()
+
+
+async def check_closing_the_old_database(p):
+    """Only if it is what was copied. Then nothing is stored in it again, by whoever and whenever."""
     with swapped(os, environ={**os.environ, "RDS_DBNAME": p.live, "DATABASE_IDENTITY": p.identity}):
-        copied = await upgraded()
-        async with recovery.held(p.live, p.identity, copied):
-            bot = await asyncpg.connect(p.dsn(p.live))      # like one that is started right now
-            await bot.execute("SELECT set_config('app.guild_id', $1, false)", str(HOME))
-            assert await bot.fetchval("SELECT COUNT(*) FROM scores") > 1700, "it may read"
-            await bot.execute("SET lock_timeout = '300ms'")
-            for table in checks.GUILD_TABLES:
-                for sql in (f"DELETE FROM {table}", f"UPDATE {table} SET guild_id = guild_id", f"DROP TABLE {table}"):
-                    assert "lock timeout" in await refusal(bot.execute(sql)), sql
-            assert "lock timeout" in await refusal(bot.execute(insert))
-
-        async def hold():
-            async with recovery.held(p.live, p.identity, copied):
-                return "held"
-
-        # Whoever is connected may be about to store something, and is not stopped by anything later.
-        assert "somebody is connected" in await refusal(hold())
+        copied, before = await copied_now(p), await whole(p.live)
+        close = lambda: recovery.close(p.live, p.identity, copied)          # noqa: E731
+        bot = await asyncpg.connect(p.dsn(p.live))
+        await bot.execute("SELECT set_config('app.guild_id', $1, false)", str(HOME))
+        assert "somebody is connected" in await refusal(close())
         await bot.execute("BEGIN")
-        await bot.execute(insert)
-        assert "lock timeout" in await refusal(hold()), "nor does it wait for ever"
+        await bot.execute(SAM)
+        assert "lock timeout" in await refusal(close()), "it doesn't wait for ever"
         await bot.execute("ROLLBACK")
         await bot.close()
         # That used up a number, so it isn't as it was. Harmless, but it costs only another attempt.
-        assert "has changed since it was copied" in await refusal(hold())
-        copied = await upgraded()
-        assert await hold() == "held"
-        for sql in (insert, "UPDATE scores SET attempts = 5 WHERE wordle_number = 1700", "DELETE FROM crowns WHERE user_id = 1",
+        assert "has changed since it was copied" in await refusal(close())
+        for sql in (SAM, "UPDATE scores SET attempts = 5 WHERE wordle_number = 1700", "DELETE FROM crowns WHERE user_id = 1",
                     "INSERT INTO opt_outs (user_id) VALUES (5)", "UPDATE guild_settings SET language = 'fr'",
                     "ALTER TABLE fails ADD note TEXT"):
+            copied = await copied_now(p)
             bot = await asyncpg.connect(p.dsn(p.live))
             await bot.execute("SELECT set_config('app.guild_id', $1, false)", str(HOME))
             assert (await bot.execute(sql)).split()[-1] != "0", sql
             await bot.close()
-            assert "has changed since it was copied" in await refusal(hold()), sql
-            copied = await upgraded() if "note" not in sql else copied
-        number = p.identity
-        p.identity = "1/2"
-        assert "but this database is" in await refusal(hold())
-        p.identity = number
+            before = await whole(p.live)
+            assert "has changed since it was copied" in await refusal(close()), sql
+            assert await whole(p.live) == before, "and then it stays open"
+        conn = await backup.connect(p.live)
+        await conn.execute("ALTER TABLE fails DROP note")
+        await conn.close()
+        assert "but this database is" in await refusal(recovery.close(p.live, "1/2", copied))
+
+        # Being killed leaves it open or closed, never in between. `reopen` is right after both.
+        copied, before = await copied_now(p), await whole(p.live)
+        for target in ("lock", "close", "before the commit", "closed", ""):
+            await killed_at(p, target, "close", copied)
+            assert (await whole(p.live) == before) == (target not in ("closed", "")), target
+            await killed_at(p, "", "reopen")
+            assert await whole(p.live) == before, target
+        with quiet():
+            await close()
+        bot = await asyncpg.connect(p.dsn(p.live))
+        admin = await asyncpg.connect(p.dsn(p.live, admin=True))
+        assert await admin.fetchval("SELECT COUNT(*) FROM scores") > 1700, "it can still be read"
+        for who in (bot, admin):
+            for (table,) in await admin.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"):
+                for sql in (f"INSERT INTO {table} DEFAULT VALUES", f"DELETE FROM {table}", f"TRUNCATE {table}",
+                            f"UPDATE {table} SET " + ("name = name" if table == "schema_migrations" else
+                                                      "answer = answer" if table == "puzzle_results" else "guild_id = guild_id")):
+                    assert "stores nothing any more" in await refusal(who.execute(sql)), sql
+        assert "function crownle_closed()" in " ".join(await checks.problems(bot)), "the bot doesn't even start with it"
+        await bot.close()
+        await admin.close()
+        with quiet():
+            await recovery.reopen(p.live, p.identity)
+        assert await whole(p.live) == before, "exactly as it was"
+
+
+async def check_writes_that_wait_while_it_is_closed(p):
+    """Without any time limit of their own. One whose client has died still waits, and nobody would hear of it."""
+    writes = (SAM, "UPDATE scores SET attempts = 1", "DELETE FROM scores", "TRUNCATE scores",
+              "DELETE FROM opt_outs", "PREPARE x AS " + SAM + "; EXECUTE x")
+    with swapped(os, environ={**os.environ, "RDS_DBNAME": p.live, "DATABASE_IDENTITY": p.identity}):
+        for target in ("", "before the commit"):
+            copied, before, waiting = await copied_now(p), await whole(p.live), []
+
+            def during(name):
+                if name == "close":                         # locked, compared, and not closed yet
+                    for sql in (*writes, SAM):
+                        waiting.append(subprocess.Popen(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-d", p.live, "-c", sql],
+                                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+                    ask = f"SELECT COUNT(*) FROM pg_stat_activity WHERE datname = '{p.live}' AND wait_event_type = 'Lock'"
+                    while backup.run("psql", "-XAtd", "template1", "-c", ask).strip() != str(len(waiting)):
+                        pass
+                    waiting[-1].kill()
+                    waiting[-1].wait()
+                elif name and name == target:
+                    raise Failed("the connection was lost")
+
+            with swapped(recovery, step=during):
+                if target:
+                    assert "was lost" in await refusal(recovery.close(p.live, p.identity, copied))
+                else:
+                    await recovery.close(p.live, p.identity, copied)
+            said = [w.communicate()[0] for w in waiting[:-1]]
+            while int(await p.admin.fetchval("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = $1", p.live)):
+                await asyncio.sleep(0.05)
+            if target:
+                # It was never closed, so they went through, into the database that stays in use.
+                assert not any("stores nothing" in s for s in said) and await whole(p.live) != before, said
+            else:
+                assert all("stores nothing any more" in s for s in said), said
+                with quiet():
+                    await recovery.reopen(p.live, p.identity)
+                assert await whole(p.live) == before
 
 
 async def check_only_the_approved_change_passes(p):

@@ -4,8 +4,8 @@
 #   ops/upgrade.sh GIT_REF [HOME_GUILD_ID] [APPROVAL]
 #
 # Every version has its own folder, packages and database settings under releases/, and
-# `current` points to the one in use. The version that is running, and its database, are only
-# ever read.
+# `current` points to the one in use. The version that is running is never changed, and nor is its
+# database, except that it is closed just before it is given up: then it refuses new results.
 #
 # There is one point of no return: pointing `current` at the new version. Before it, the new
 # version has only been checked, without a connection to Discord, and every failure ends with
@@ -57,13 +57,6 @@ stop() {
     return 1
 }
 
-# Until this, nobody can change the old database: see below.
-holding=
-release() {
-    [ -z "$holding" ] || echo >&8 || true
-    holding=
-} 2>/dev/null
-
 # Running for three seconds in a row. With Type=notify that is after the bot said it works.
 start() {
     local up=0 down=0
@@ -86,17 +79,22 @@ echo "== build, while the bot goes on"
 new=$ROOT/releases/$(date -u +%Y%m%dT%H%M%S)-${sha:0:7}
 # Runs whenever the script ends early.
 side=building
+closing=
 finish() {
     set +e
-    release
     case $side in
     building)
         rm -rf "$new"
         echo "!! Could not build $sha. Nothing has changed."
         exit 1 ;;
     old)
-        echo "!! Going back to the previous version. Neither it nor its database was changed."
+        echo "!! Going back to the previous version, on its own database."
         sudo systemctl stop "$CHECK"
+        if [ -n "$closing" ] && ! as_postgres db.recovery reopen; then
+            start "$OLD_SERVICE"
+            echo "!! IT CAN'T STORE ANYTHING: $RDS_DBNAME is still closed. Look at it now: ops/RUNBOOK.md, \`reopen\`."
+            exit 4
+        fi
         [ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl enable -q "$OLD_SERVICE"
         if start "$OLD_SERVICE"; then
             echo "!! It is running again."
@@ -106,7 +104,7 @@ finish() {
         exit 4 ;;
     new)
         echo "!! The new version is live but not healthy: $SERVICE is $(state "$SERVICE"). See /var/log/wordle-bot/bot.log."
-        echo "!! It may have stored results, so the previous version was NOT started again."
+        echo "!! It may have stored results, so the previous version was NOT started again. Its database is closed."
         exit 3 ;;
     esac
 }
@@ -130,6 +128,7 @@ trap '' HUP INT TERM
 side=old
 echo "== stop and back up (from here on, Ctrl+C is ignored)"
 stop "$OLD_SERVICE"
+as_postgres db.recovery reopen      # if the last attempt was cut off just before its switch: see below
 as_postgres db.backup "$BACKUPS"
 
 echo "== migrate a copy"
@@ -140,27 +139,22 @@ copied=$(sed -n 's/^COPIED=//p' "$new/upgrade.log")
 echo "== check the new version, without connecting it"
 ln -sfn "$new" "$ROOT/next"
 sudo systemctl start "$CHECK"       # waits for its end, and has its exit status
-# The old version may have been started meanwhile, and have stored results that the copy lacks. That
-# it isn't running now wouldn't show it, so the database is compared with what was copied. It stays
-# locked against changes until the switch is over, whoever starts what.
-coproc HOLD { as_postgres db.recovery hold "$copied"; }
-exec 7<&"${HOLD[0]}" 8>&"${HOLD[1]}"
-holding=yes
-answer=
-read -t 60 -r answer <&7 || true
-[ "$answer" = unchanged ] || { echo "!! $RDS_DBNAME can't be left as it is. Nothing is lost: run the upgrade again."; exit 1; }
 case $(state "$OLD_SERVICE") in inactive | failed) ;; *) echo "!! $OLD_SERVICE was started again."; exit 1 ;; esac
 [ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl disable -q "$OLD_SERVICE"     # nor after a reboot
 sync -f "$ROOT"
+# The old version may have been started meanwhile, and have stored results that the copy lacks. That
+# it isn't running now wouldn't show it, so the database is compared with what was copied. In the
+# same moment it is closed: from then on it stores nothing, whoever starts what, until `reopen`.
+closing=yes
+as_postgres db.recovery close "$copied"
 
 echo "== switch: from here on there is no way back"
 side=new
 mv -T "$ROOT/next" "$ROOT/current"
 sync -f "$ROOT"                     # before the first result, so that a power cut can't undo it
 stop "$OLD_SERVICE"                 # if it was started in the last moment: it is still the old version
-release
 [ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl enable -q "$SERVICE"
 echo "== start"
 start "$SERVICE"
 trap - EXIT
-echo "== done: $sha on $(grep -m1 RDS_DBNAME "$new/release.env"). The previous database, $RDS_DBNAME, is still there."
+echo "== done: $sha on $(grep -m1 RDS_DBNAME "$new/release.env"). The previous database, $RDS_DBNAME, is still there, and closed."

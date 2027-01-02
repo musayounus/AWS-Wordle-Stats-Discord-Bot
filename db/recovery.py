@@ -7,9 +7,11 @@
     python -m db.recovery undo PREVIOUS               and back again
     python -m db.recovery discard COPY                delete a quarantined copy
     python -m db.recovery upgrade [HOME_GUILD] [APPROVED]    see ops/upgrade.sh
-    python -m db.recovery hold COPIED                 and nobody can change what it copied
+    python -m db.recovery close COPIED                nothing is stored any more in what it copied
+    python -m db.recovery reopen                      after an upgrade that ended before the switch
 
-Nothing here writes to the live database. A restore fills a new one, which carries a
+Nothing here changes what is in the live database. `close` makes it refuse changes, just before
+an upgrade gives it up, and `reopen` undoes that. A restore fills a new one, which carries a
 quarantine mark from before its first row, and the bot refuses a marked database. There is
 deliberately no command that lifts a quarantine: first the deletions made after the backup
 have to be repeated, and the record they would be read from does not exist yet. Until then
@@ -440,25 +442,47 @@ async def upgrade(live, identity, home=None, approved=""):
             return name, (await marks(admin))[name].identity
 
 
-@contextlib.asynccontextmanager
-async def held(live, identity, copied):
-    """The live database is still what was copied, and nobody can change it until this ends.
+async def close(live, identity, copied):
+    """Let nothing be stored in the live database any more, if it is still what was copied.
 
-    Whether the bot was started again meanwhile doesn't matter: what it stored would be here.
+    Whether the bot was started again meanwhile doesn't matter: what it stored would be here. It
+    is compared and closed in one transaction, so a write is either before it, and noticed, or
+    after it, and refused. That includes one that waits for the lock, and it holds whatever
+    becomes of this program. Reading goes on: other programs may use the same database.
     """
     conn = await connect(live)
     try:
         await checks.guard(conn, identity)
         async with conn.transaction():
             await conn.execute("SET LOCAL lock_timeout = '5s'")
+            await conn.execute("SET LOCAL synchronous_commit = on")         # closed also after a power cut
             tables = [quoted(r[0]) for r in await conn.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")]
-            await conn.execute(f"LOCK TABLE {', '.join(tables)} IN SHARE MODE")
+            step("lock")
+            await conn.execute(f"LOCK TABLE {', '.join(tables)} IN SHARE ROW EXCLUSIVE MODE")
             if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() "
                                    "AND backend_type = 'client backend' AND pid <> pg_backend_pid())"):
                 raise Failed(f"somebody is connected to {live}")
             if fingerprint(await state(conn)) != copied:
                 raise Failed(f"{live} has changed since it was copied")
-            yield
+            step("close")
+            await conn.execute("""CREATE FUNCTION public.crownle_closed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                RAISE EXCEPTION 'an upgrade has replaced this database: it stores nothing any more'; END $$""")
+            for table in tables:
+                await conn.execute(f"CREATE TRIGGER crownle_closed BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE "
+                                   f"ON public.{table} EXECUTE FUNCTION public.crownle_closed()")
+            step("before the commit")
+        step("closed")
+    finally:
+        await conn.close()
+
+
+async def reopen(live, identity):
+    """Undo `close`. Does nothing to a database that is open."""
+    conn = await connect(live)
+    try:
+        await checks.guard(conn, identity)
+        await conn.execute("SET lock_timeout = '10s'")
+        await conn.execute("DROP FUNCTION IF EXISTS public.crownle_closed() CASCADE")       # and its triggers
     finally:
         await conn.close()
 
@@ -485,10 +509,10 @@ async def main(command="status", *args):
     elif command == "upgrade":
         name, number = await upgrade(live, identity, *args)
         print(f"RDS_DBNAME={name}\nDATABASE_IDENTITY={number}")
-    elif command == "hold":
-        async with held(live, identity, *args):
-            print("unchanged", flush=True)
-            sys.stdin.readline()                # until the other side is done, or gone
+    elif command == "close":
+        await close(live, identity, *args)
+    elif command == "reopen":
+        await reopen(live, identity)
     else:
         raise Failed(f"there is no command {command}")
 

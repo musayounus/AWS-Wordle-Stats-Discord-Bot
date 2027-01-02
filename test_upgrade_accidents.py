@@ -13,7 +13,8 @@ import time
 
 import asyncpg
 
-from db import checks
+from db import checks, recovery
+from test_recovery import quiet
 from test_upgrade import NEW, OLD, CHECK, STAYS, WHOLE, Machine, settled
 
 
@@ -117,83 +118,6 @@ async def check_the_old_one_started_again_meanwhile(m):
     assert m.current() is None and (m.unit(OLD), m.unit(NEW)) == ("active", "inactive") and m.after_a_reboot() == [OLD]
 
 
-async def plays(m, database, number):
-    """A result that the version in use stores."""
-    conn = await asyncpg.connect(m.dsn(database))
-    await conn.execute("SELECT set_config('app.guild_id', '999', false)")
-    await conn.execute("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
-                       "VALUES (1, 'Sam', $1, '2026-09-01', 2)", number)
-    await conn.close()
-
-
-async def has(m, database, number):
-    conn = await asyncpg.connect(m.dsn(database, admin=True))
-    found = await conn.fetchval("SELECT COUNT(*) FROM scores WHERE wordle_number = $1", number)
-    await conn.close()
-    return found == 1
-
-
-async def check_a_result_stored_while_upgrading_is_never_left_behind(m):
-    """The old one is started, stores a result and is stopped again, all before anyone looks at it.
-
-    Nobody would find it running. So the database itself has to show it, whenever it happened.
-    """
-    number = 1950
-    for first in (True, False):
-        if first:
-            m.uses(m.live, m.identity)
-        unit, options = (OLD, {"OLD_SERVICE": OLD}) if first else (NEW, {})
-        # After the copy was made, for the first one: a result that is in time for it is no accident.
-        for moment in ("== check", "== migrate", "== open", *(() if first else ("== migrate a copy", "== copy", "== mark"))):
-            was, database, number = m.current(), m.live if first else m.in_use()["RDS_DBNAME"], number + 1
-            process = subprocess.Popen(["bash", "ops/upgrade.sh", "origin/main"], env=m.env(**options),
-                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            for line in process.stdout:
-                if line.strip() == moment or line.startswith("== check") and moment == "== check":
-                    break
-            m.systemctl("start", unit)
-            await plays(m, database, number)
-            m.systemctl("stop", unit)
-            rest = process.stdout.read()
-            status = process.wait(60)
-            assert await has(m, database, number), moment
-            if moment == "== check":                        # long after it was copied
-                assert status == 1 and "has changed since it was copied" in rest and "== switch" not in rest, rest
-            if status == 0:                                 # it was in time to be copied
-                assert not first and await has(m, m.in_use()["RDS_DBNAME"], number), (moment, rest)
-            else:
-                assert status == 1 and "running again" in rest and m.current() == was and m.unit(unit) == "active", (moment, rest)
-                assert not first or m.after_a_reboot() == [OLD], moment
-        status, out = m.upgrade("origin/main", **options)
-        assert status == 0, out
-        for n in range(1951, number + 1):
-            assert await has(m, m.in_use()["RDS_DBNAME"], n), "the next attempt takes all of them along"
-
-
-async def check_the_old_one_started_during_the_switch_stores_nothing(m):
-    """After the last look at it: there is always a last moment."""
-    m.uses(m.live, m.identity)
-    for unit, options in ((OLD, {"OLD_SERVICE": OLD}), (NEW, {})):
-        database = m.live if unit == OLD else m.in_use()["RDS_DBNAME"]
-        before, tried = await m.everything(database), m.root / f"tried {unit}"
-        (m.root / "bin/mv").write_text(
-            f"""#!/bin/bash
-systemctl start {unit}
-psql -X -d {database} -c "SET lock_timeout = '500ms'; INSERT INTO scores (guild_id, user_id, username, wordle_number, date, attempts) VALUES (999, 1, 'Sam', 1960, '2026-09-01', 2)" > '{tried}' 2>&1
-exec /bin/mv "$@"
-""")
-        (m.root / "bin/mv").chmod(0o755)
-        status, out = m.upgrade("origin/main", **options)
-        assert status == 0 and "lock timeout" in tried.read_text(), (out, tried.read_text())
-        assert await m.everything(database) == before
-        # What runs now is the new version, not the old one that was quicker.
-        assert m.unit(NEW) == "active" and m.unit(OLD) == "inactive" and m.in_use()["RDS_DBNAME"] != database
-        conn = await asyncpg.connect(m.dsn("postgres", admin=True))
-        connected = {r[0] for r in await conn.fetch("SELECT datname FROM pg_stat_activity WHERE usename = $1", m.role)}
-        await conn.close()
-        assert connected == {m.in_use()["RDS_DBNAME"]}, connected
-
-
 async def check_being_killed_leaves_one_whole_version(m):
     old, database, before = await settled(m)
     for moment in ("== build", "== stop and back up", "== migrate a copy", "== compare", "== check", "== switch", "== start"):
@@ -207,6 +131,9 @@ async def check_being_killed_leaves_one_whole_version(m):
         process.stdout.close()
         time.sleep(0.5)
         now = m.current()
+        if moment == "== switch" and now == old:
+            with quiet():                                   # as ops/RUNBOOK.md says: see test_upgrade_switch.py
+                await recovery.reopen(database, m.in_use()["DATABASE_IDENTITY"])
         assert (now / "bot.py").exists() and (now / "release.env").exists(), moment
         # What starts after the power is back is a version with the database that belongs to it.
         settings = m.in_use()
