@@ -61,7 +61,8 @@ def bot(folder, *args, **more):
     env["PYTHONPATH"] = str((ROOT / folder).resolve()) + ":{os.path.abspath("testing/site")}"
     with open(os.environ["LOG"], "a") as log:
         return subprocess.Popen([ROOT / folder / "venv/bin/python", STATE / "run.py", *args], cwd=ROOT / folder,
-                                env=env, stdout=log, stderr=log, start_new_session=True)
+                                env=env, stdout=log, stderr=log, start_new_session=True,
+                                preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGTERM]))
 
 def end(process):
     try:
@@ -82,6 +83,7 @@ if verb == "supervise":
         s.settimeout(0.1)
         process = bot("current", NOTIFY_SOCKET=str(address))
         signal.signal(signal.SIGTERM, lambda *_: (end(process), becomes("inactive"), os._exit(0)))
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGTERM])        # blocked since before it was started
         while process.poll() is None:
             try:
                 if s.recv(100) == b"READY=1":
@@ -113,6 +115,7 @@ elif verb == "start" and unit == OLD:
     becomes("active")
 elif verb == "start" and state(unit) not in ("active", "activating"):
     becomes("activating")
+    signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])      # a stop may come before it can handle one
     process = subprocess.Popen([sys.executable, "-S", __file__, "supervise", unit], start_new_session=True,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     (STATE / "supervisor").write_text(str(process.pid))
