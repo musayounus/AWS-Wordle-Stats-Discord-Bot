@@ -802,6 +802,58 @@ async def listed(p, attempt):
     return pathlib.Path(file).read_text(encoding="utf-8").splitlines(), number
 
 
+async def check_holding_the_old_database_still(p):
+    """Nobody can change it between the last look at it and the switch to the new one."""
+    async def upgraded():
+        with quiet() as out:
+            await recovery.main("upgrade")
+        return re.search("COPIED=([0-9a-f]{64})", out.getvalue())[1]
+
+    insert = ("INSERT INTO scores (user_id, username, wordle_number, date, attempts) "
+              "VALUES (1, 'Sam', 1801, '2026-05-25', 3)")
+    bot = None
+    with swapped(os, environ={**os.environ, "RDS_DBNAME": p.live, "DATABASE_IDENTITY": p.identity}):
+        copied = await upgraded()
+        async with recovery.held(p.live, p.identity, copied):
+            bot = await asyncpg.connect(p.dsn(p.live))      # like one that is started right now
+            await bot.execute("SELECT set_config('app.guild_id', $1, false)", str(HOME))
+            assert await bot.fetchval("SELECT COUNT(*) FROM scores") > 1700, "it may read"
+            await bot.execute("SET lock_timeout = '300ms'")
+            for table in checks.GUILD_TABLES:
+                for sql in (f"DELETE FROM {table}", f"UPDATE {table} SET guild_id = guild_id", f"DROP TABLE {table}"):
+                    assert "lock timeout" in await refusal(bot.execute(sql)), sql
+            assert "lock timeout" in await refusal(bot.execute(insert))
+
+        async def hold():
+            async with recovery.held(p.live, p.identity, copied):
+                return "held"
+
+        # Whoever is connected may be about to store something, and is not stopped by anything later.
+        assert "somebody is connected" in await refusal(hold())
+        await bot.execute("BEGIN")
+        await bot.execute(insert)
+        assert "lock timeout" in await refusal(hold()), "nor does it wait for ever"
+        await bot.execute("ROLLBACK")
+        await bot.close()
+        # That used up a number, so it isn't as it was. Harmless, but it costs only another attempt.
+        assert "has changed since it was copied" in await refusal(hold())
+        copied = await upgraded()
+        assert await hold() == "held"
+        for sql in (insert, "UPDATE scores SET attempts = 5 WHERE wordle_number = 1700", "DELETE FROM crowns WHERE user_id = 1",
+                    "INSERT INTO opt_outs (user_id) VALUES (5)", "UPDATE guild_settings SET language = 'fr'",
+                    "ALTER TABLE fails ADD note TEXT"):
+            bot = await asyncpg.connect(p.dsn(p.live))
+            await bot.execute("SELECT set_config('app.guild_id', $1, false)", str(HOME))
+            assert (await bot.execute(sql)).split()[-1] != "0", sql
+            await bot.close()
+            assert "has changed since it was copied" in await refusal(hold()), sql
+            copied = await upgraded() if "note" not in sql else copied
+        number = p.identity
+        p.identity = "1/2"
+        assert "but this database is" in await refusal(hold())
+        p.identity = number
+
+
 async def check_only_the_approved_change_passes(p):
     """Every one of these gives "scores -1 +1", and only one of them was looked at."""
     sam = "UPDATE scores SET attempts = 1 WHERE user_id = 1"

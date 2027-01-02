@@ -57,6 +57,13 @@ stop() {
     return 1
 }
 
+# Until this, nobody can change the old database: see below.
+holding=
+release() {
+    [ -z "$holding" ] || echo >&8 || true
+    holding=
+} 2>/dev/null
+
 # Running for three seconds in a row. With Type=notify that is after the bot said it works.
 start() {
     local up=0 down=0
@@ -81,6 +88,7 @@ new=$ROOT/releases/$(date -u +%Y%m%dT%H%M%S)-${sha:0:7}
 side=building
 finish() {
     set +e
+    release
     case $side in
     building)
         rm -rf "$new"
@@ -126,12 +134,21 @@ as_postgres db.backup "$BACKUPS"
 
 echo "== migrate a copy"
 as_postgres db.recovery upgrade "$HOME_GUILD" "$APPROVAL" | tee "$new/upgrade.log"
+copied=$(sed -n 's/^COPIED=//p' "$new/upgrade.log")
 { grep -E '^(RDS_DBNAME|DATABASE_IDENTITY)=' "$new/upgrade.log"; echo "CROWNLE_REVISION=$sha"; } > "$new/release.env"
 
 echo "== check the new version, without connecting it"
 ln -sfn "$new" "$ROOT/next"
 sudo systemctl start "$CHECK"       # waits for its end, and has its exit status
-# Whoever started the old one again meanwhile has let it store results that the copy lacks.
+# The old version may have been started meanwhile, and have stored results that the copy lacks. That
+# it isn't running now wouldn't show it, so the database is compared with what was copied. It stays
+# locked against changes until the switch is over, whoever starts what.
+coproc HOLD { as_postgres db.recovery hold "$copied"; }
+exec 7<&"${HOLD[0]}" 8>&"${HOLD[1]}"
+holding=yes
+answer=
+read -t 60 -r answer <&7 || true
+[ "$answer" = unchanged ] || { echo "!! $RDS_DBNAME can't be left as it is. Nothing is lost: run the upgrade again."; exit 1; }
 case $(state "$OLD_SERVICE") in inactive | failed) ;; *) echo "!! $OLD_SERVICE was started again."; exit 1 ;; esac
 [ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl disable -q "$OLD_SERVICE"     # nor after a reboot
 sync -f "$ROOT"
@@ -140,6 +157,8 @@ echo "== switch: from here on there is no way back"
 side=new
 mv -T "$ROOT/next" "$ROOT/current"
 sync -f "$ROOT"                     # before the first result, so that a power cut can't undo it
+stop "$OLD_SERVICE"                 # if it was started in the last moment: it is still the old version
+release
 [ "$OLD_SERVICE" = "$SERVICE" ] || sudo systemctl enable -q "$SERVICE"
 echo "== start"
 start "$SERVICE"

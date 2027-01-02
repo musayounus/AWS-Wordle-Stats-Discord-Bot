@@ -43,12 +43,30 @@ is() {          # UNIT STATE ENABLED
 }
 results() { source /opt/crownle/current/release.env; sudo -u postgres psql -qXAt "$RDS_DBNAME" -c "SELECT COUNT(*) FROM scores"; }
 
-OLD=wordle-bot.service
+OLD=wordle-bot.service rows=1
 upgrade 1 origin/main 999; says "not approved"; says "running again"
 is wordle-bot active enabled; is crownle inactive disabled
 echo "ok  a first upgrade without an approval leaves the old bot running"
-upgrade 0 origin/main 999 "$(grep -oE '[0-9a-f]{64}' <<<"$out" | tail -1)"; says "== done"
-is wordle-bot inactive disabled; is crownle active enabled; [ "$(results)" = 1 ]
+approval=$(grep -oE '[0-9a-f]{64}' <<<"$out" | tail -1)
+
+if [ "$1" = going-back ]; then
+cat > /opt/stub/once-more.sh <<'AGAIN'
+systemctl start wordle-bot
+PGPASSWORD=synthetic psql -qX -h 127.0.0.1 -U crownle wordle -c "INSERT INTO scores (user_id, username, wordle_number, date, attempts) VALUES (1, 'Sam', 1801, '2026-05-25', 4)"
+systemctl stop wordle-bot
+AGAIN
+mkdir /etc/systemd/system/crownle-check.service.d
+printf '[Service]\nExecStartPre=+/bin/bash /opt/stub/once-more.sh\n' > /etc/systemd/system/crownle-check.service.d/once-more.conf
+systemctl daemon-reload
+upgrade 1 origin/main 999 "$approval"; says "has changed since it was copied"; says "running again"
+is wordle-bot active enabled; is crownle inactive disabled; [ ! -e /opt/crownle/current ]
+rm -r /etc/systemd/system/crownle-check.service.d; systemctl daemon-reload
+rows=2
+echo "ok  a result that the old bot stored in between is noticed"
+fi
+
+upgrade 0 origin/main 999 "$approval"; says "== done"
+is wordle-bot inactive disabled; is crownle active enabled; [ "$(results)" = $rows ]
 echo "ok  the approved one replaces it, also after a reboot"
 unset OLD
 

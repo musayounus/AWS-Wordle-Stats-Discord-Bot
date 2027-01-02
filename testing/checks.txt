@@ -162,6 +162,7 @@ test_recovery.py
     check_corrections_after_a_restore
     check_an_older_backup_of_the_same_run
     check_an_upgrade_leaves_the_live_database_alone
+    check_holding_the_old_database_still
     check_only_the_approved_change_passes
     check_added_columns_and_tables_are_part_of_the_approval
     check_the_first_upgrade_changes_exactly_the_agreed_awards
@@ -228,6 +229,8 @@ test_upgrade_accidents.py
     check_after_discord_nothing_goes_back
     check_commands_to_systemd_that_go_wrong
     check_the_old_one_started_again_meanwhile
+    check_a_result_stored_while_upgrading_is_never_left_behind
+    check_the_old_one_started_during_the_switch_stores_nothing
     check_being_killed_leaves_one_whole_version
     check_an_interrupted_upgrade_still_ends_with_one_version
 utils/user_resolver.py

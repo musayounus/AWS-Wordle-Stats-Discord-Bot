@@ -7,6 +7,7 @@
     python -m db.recovery undo PREVIOUS               and back again
     python -m db.recovery discard COPY                delete a quarantined copy
     python -m db.recovery upgrade [HOME_GUILD] [APPROVED]    see ops/upgrade.sh
+    python -m db.recovery hold COPIED                 and nobody can change what it copied
 
 Nothing here writes to the live database. A restore fills a new one, which carries a
 quarantine mark from before its first row, and the bot refuses a marked database. There is
@@ -231,7 +232,7 @@ async def migrate_restored(name, home=None, approved=""):
         old = (await marks(admin)).get(name, NOTHING)
         if not old.copy_that(OLDER):
             raise Failed(f"{name} is not a restored copy of an older version")
-        async with migrated(admin, "restored", name, home, approved) as new:
+        async with migrated(admin, "restored", name, home, approved) as (new, _):
             await mark(admin, new, f"{VERIFIED}{old.mark.removeprefix(OLDER)}, then migrated")
         return new
 
@@ -394,6 +395,15 @@ async def migrate_as_approved(conn, role, home, approved):
     stop_on(await as_the_bot(conn, role))
 
 
+async def state(conn):
+    """The same as a manifest, for a database that nobody is changing."""
+    return {**await describe(conn), "sequences": dict.fromkeys(("from", "to"), await sequences(conn))}
+
+
+def fingerprint(was):
+    return hashlib.sha256(json.dumps(was, sort_keys=True).encode()).hexdigest()
+
+
 @contextlib.asynccontextmanager
 async def migrated(admin, kind, source, home, approved):
     """A marked and migrated copy of a database that nobody is connected to. That one is only read."""
@@ -401,8 +411,7 @@ async def migrated(admin, kind, source, home, approved):
     try:
         if foreign := await checks.unexpected_objects(conn):
             raise Failed(f"{source} holds more than Crownle: " + "; ".join(foreign))
-        was = await describe(conn)
-        was["sequences"] = dict.fromkeys(("from", "to"), await sequences(conn))
+        was = await state(conn)
     finally:
         await conn.close()
     step("copy")
@@ -413,7 +422,7 @@ async def migrated(admin, kind, source, home, approved):
             await migrate_as_approved(conn, was["role"], home, approved)
         finally:
             await conn.close()
-        yield name
+        yield name, fingerprint(was)
 
 
 async def upgrade(live, identity, home=None, approved=""):
@@ -424,10 +433,34 @@ async def upgrade(live, identity, home=None, approved=""):
             await checks.guard(conn, identity)              # a quarantined one can't get out this way
         finally:
             await conn.close()
-        async with migrated(admin, "live", live, home, approved) as name:
+        async with migrated(admin, "live", live, home, approved) as (name, copied):
             step("open")
+            print(f"COPIED={copied}", flush=True)
             await admin.execute(f"ALTER DATABASE {quoted(name)} RESET crownle.quarantine")
             return name, (await marks(admin))[name].identity
+
+
+@contextlib.asynccontextmanager
+async def held(live, identity, copied):
+    """The live database is still what was copied, and nobody can change it until this ends.
+
+    Whether the bot was started again meanwhile doesn't matter: what it stored would be here.
+    """
+    conn = await connect(live)
+    try:
+        await checks.guard(conn, identity)
+        async with conn.transaction():
+            await conn.execute("SET LOCAL lock_timeout = '5s'")
+            tables = [quoted(r[0]) for r in await conn.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")]
+            await conn.execute(f"LOCK TABLE {', '.join(tables)} IN SHARE MODE")
+            if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() "
+                                   "AND backend_type = 'client backend' AND pid <> pg_backend_pid())"):
+                raise Failed(f"somebody is connected to {live}")
+            if fingerprint(await state(conn)) != copied:
+                raise Failed(f"{live} has changed since it was copied")
+            yield
+    finally:
+        await conn.close()
 
 
 async def main(command="status", *args):
@@ -452,6 +485,10 @@ async def main(command="status", *args):
     elif command == "upgrade":
         name, number = await upgrade(live, identity, *args)
         print(f"RDS_DBNAME={name}\nDATABASE_IDENTITY={number}")
+    elif command == "hold":
+        async with held(live, identity, *args):
+            print("unchanged", flush=True)
+            sys.stdin.readline()                # until the other side is done, or gone
     else:
         raise Failed(f"there is no command {command}")
 

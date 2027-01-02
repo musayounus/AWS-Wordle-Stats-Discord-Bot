@@ -59,9 +59,12 @@ under another account, on another computer, or from before this version is not n
 1. It builds the version in its own folder while the bot goes on.
 2. It stops the bot, makes a backup, copies the database, migrates the copy and compares every row.
 3. It runs `crownle-check.service`: the new version does everything up to its connection to Discord,
-   and ends there. Until now nothing could come in, so any failure means going back.
+   and ends there. Then the old database is locked against changes and compared with what was copied.
+   If the old version was started meanwhile and stored anything, even if it was stopped again since, the
+   upgrade ends here. Until now any failure means going back.
 4. **The point of no return:** `current` is pointed at the new version, and written to disk. Then it is
-   started. Whatever happens after this, the script never starts the old version again, because the new
+   started. The lock on the old database ends only after that, and after stopping whatever was started in the
+   last moment. Whatever happens after this, the script never starts the old version again, because the new
    one may have stored results that the old database doesn't have.
 
 The script asks systemd, and never reads a log: `crownle.service` counts as running only once the bot has
@@ -74,7 +77,7 @@ Once the bot is stopped, Ctrl+C is ignored. It ends by itself within a few minut
 |---|---|---|
 | status 0, `done` | The new version is running and healthy | |
 | status 1, `Nothing has changed`, or a reason before `== build` | The bot was never stopped | |
-| status 1, `running again` | It failed before the point of no return. The old version is back, on its own untouched database | Read the reason above it |
+| status 1, `running again` | It failed before the point of no return. The old version is back, on its own untouched database | Read the reason above it. After `has changed since it was copied` or `somebody is connected`, find out who started or used it, and run the upgrade again: it takes the new results along |
 | status 3, `live but not healthy` | It failed after the point of no return. **Don't start the old version** | See below |
 | status 4, `IT DID NOT COME UP` | It failed before the point of no return, and the old version doesn't start either. **There may be no bot running** | `systemctl status` and the log of the service it names |
 | no answer, for example after a power cut | `readlink /opt/crownle/current` tells which version is live. The bot may be stopped | Start that one with `systemctl start crownle`. If there is no `current` yet, the previous service. Never both |
@@ -110,7 +113,9 @@ alone.
 4. `OLD_SERVICE=<previous>.service ops/upgrade.sh GIT_REF <home server's ID> <approval>`
 
    At the point of no return it also disables the previous service and enables `crownle.service`, so that
-   a reboot can't bring the old bot back. Afterwards `OLD_SERVICE` is refused.
+   a reboot can't bring the old bot back. Afterwards `OLD_SERVICE` is refused. **Never start the previous
+   service again after that**, or its program by hand: nothing would stop it, and it would store results in
+   the old database. Removing its unit is the last step of the first upgrade.
 
    Without an approval it always stops, because every row is given to the home server. Besides
    the `guild_id` columns and the home server's settings, only these lines may be in the list: one

@@ -25,7 +25,7 @@ from test_startup import RUN
 
 OLD, NEW, CHECK = "wordle-bot.service", "crownle.service", "crownle-check.service"
 # What an upgrade asks of systemd, in this order, and what it does after a failure.
-WHOLE = [f"stop {NEW}", f"start {CHECK}", f"start {NEW}"]
+WHOLE = [f"stop {NEW}", f"start {CHECK}", f"stop {NEW}", f"start {NEW}"]
 BACK = [f"stop {CHECK}", f"start {NEW}"]
 
 SUDO = """#!/bin/bash
@@ -283,7 +283,8 @@ async def check_the_first_and_the_next_upgrade(m):
     # What whoever starts it has in their own settings says nothing about the database.
     status, out = m.upgrade("origin/main", HOME, approval, python=sys.executable, OLD_SERVICE=OLD, CROWNLE_REVISION="mine")
     assert status == 0 and "== done" in out, out
-    assert m.calls(clear=True) == [f"stop {OLD}", f"start {CHECK}", f"disable {OLD}", f"enable {NEW}", f"start {NEW}"]
+    assert m.calls(clear=True) == [
+        f"stop {OLD}", f"start {CHECK}", f"disable {OLD}", f"stop {OLD}", f"enable {NEW}", f"start {NEW}"]
     assert (m.unit(OLD), m.unit(NEW)) == ("inactive", "active") and m.after_a_reboot() == [NEW]
     assert await m.everything(source) == before, "the old bot can start again at any time"
     first, settings = m.current(), m.in_use()
