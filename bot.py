@@ -153,13 +153,16 @@ async def setup_hook():
     print("✅ Startup checks passed.", flush=True)
 
 def standing_still():
-    """Whatever has to run and doesn't: the connection to Discord, and the background jobs."""
+    """Whatever has to work and doesn't: the connection to Discord, and the background jobs."""
     found = [] if bot.connected else ["no connection to Discord"]
-    for job in bot.get_cog("ServerCog").jobs:
+    cog, an_hour_ago = bot.get_cog("ServerCog"), discord.utils.utcnow() - datetime.timedelta(hours=1)
+    found += [f"{name} has been failing since {since:%H:%M} UTC" for name, since in cog.failing.items()
+              if since < an_hour_ago]
+    for job in cog.jobs:
         due = job.next_iteration
         if not job.is_running():
             found.append(f"{job.coro.__name__} has stopped")
-        elif due and discord.utils.utcnow() - due > datetime.timedelta(hours=1):
+        elif due and due < an_hour_ago:
             found.append(f"{job.coro.__name__} is stuck")
     return found
 

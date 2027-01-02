@@ -43,7 +43,10 @@ database is in quarantine. That is not an error by itself.
 `systemctl reset-failed crownle && systemctl start crownle`.
 
 **The sign of life.** `Heartbeat` is logged every five minutes only if the bot is connected, its
-background jobs are running and on time, and a trial result can be stored. Otherwise the log says
+background jobs are running and on time, **none of them has been failing for more than an hour**, and a
+trial result can be stored. The jobs that count are catching up after a reconnect, closing each server's day, and
+deleting the data of servers that left. One server whose day can't be closed is enough. An outage of the
+website with the worldwide results is only logged, because everything works without it. Otherwise the log says
 `Liveness signal withheld` and why, and the alarm goes off once the signals stop.
 
 **One bot per account.** The lock is on `~/.crownle.lock` of the account the bot runs as. A bot

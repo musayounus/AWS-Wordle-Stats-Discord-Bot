@@ -113,6 +113,8 @@ test_i18n.py
 test_lifecycle.py x10
     check_the_bot_starts_with_every_command
     check_the_heartbeat_follows_the_database
+    check_a_job_that_keeps_failing_withholds_the_signal
+    check_an_outage_of_the_worldwide_results_raises_no_alarm
     check_systemd_is_told_only_when_the_bot_works
     check_jobs_wait_until_the_bot_has_caught_up
     check_database_errors_do_not_end_the_worldwide_updates

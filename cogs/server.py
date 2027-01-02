@@ -100,12 +100,22 @@ class ServerCog(commands.Cog):
         self.bot = bot
         # Started by settle_in, and watched by the heartbeat in bot.py.
         self.jobs = (self.close_days, self.purge_departed, self.update_worldwide)
+        # {name: since when it hasn't managed its work}. The worldwide results are not in here:
+        # they come from somebody else's website, and everything works without them.
+        self.failing = {}
         # On the instance: what is added to the loop in the class body is not copied to it.
         self.update_worldwide.add_exception_type(*AWAY)
 
     async def cog_unload(self):
         for job in (self.settle_in, *self.jobs):
             job.cancel()
+
+    def outcome(self, job, well):
+        """A job reports its errors and goes on, so that it runs says nothing about its work."""
+        if well:
+            self.failing.pop(job, None)
+        else:
+            self.failing.setdefault(job, discord.utils.utcnow())
 
     # ── /setup ────────────────────────────────────────────────────────────────
 
@@ -227,7 +237,9 @@ class ServerCog(commands.Cog):
             await self.catch_up()
         except Exception:
             print(f"❌ Catching up failed, no background jobs yet:\n{traceback.format_exc()}", flush=True)
+            self.outcome("settle_in", False)
             return
+        self.outcome("settle_in", True)
         for job in self.jobs:
             if not job.is_running():
                 job.start()
@@ -237,13 +249,17 @@ class ServerCog(commands.Cog):
     @tasks.loop(minutes=30)
     async def close_days(self):
         """Finish yesterday for servers without the official daily summary."""
+        well = True
         for guild in list(self.bot.guilds):
             try:
                 with using(await get_settings(self.bot.pg_pool, guild.id)):
                     await close_day(self.bot)
             except Exception:
                 # One server's failure must not stop the rest.
+                well = False
                 print(f"❌ Closing the day failed for {guild.id}:\n{traceback.format_exc()}", flush=True)
+        # ponytail: one broken server withholds the whole signal. With many, give it an alarm of its own.
+        self.outcome("close_days", well)
 
     @tasks.loop(hours=24)
     async def update_worldwide(self):
@@ -256,14 +272,16 @@ class ServerCog(commands.Cog):
         except Exception:
             print(f"❌ Updating the worldwide results failed:\n{traceback.format_exc()}", flush=True)
 
-    @tasks.loop(hours=24)
+    @tasks.loop(hours=1)        # often, so that one failure doesn't keep data for another day
     async def purge_departed(self):
         try:
             purged = await purge_departed_guilds(self.bot.pg_pool)
             if purged:
                 print(f"🧹 Purged {purged} server(s) that removed the bot over 30 days ago", flush=True)
+            self.outcome("purge_departed", True)
         except Exception:
             print(f"❌ Purge failed:\n{traceback.format_exc()}", flush=True)
+            self.outcome("purge_departed", False)
 
 
 async def add_waiting_summaries(pool, channel):

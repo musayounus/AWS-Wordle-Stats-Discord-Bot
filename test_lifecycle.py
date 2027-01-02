@@ -28,7 +28,7 @@ from test_guild_isolation import (
     ALEX, SAM, TODAY, WORDLE_APP, Channel, Guild, Message, World, kind, summary, user,
 )
 from testing import doubles
-from utils import guild_context as gc
+from utils import guild_context as gc, worldwide
 from utils.parsing import safe_send
 
 sam = user(SAM, "Sam")
@@ -127,6 +127,101 @@ async def check_the_heartbeat_follows_the_database(w):
             vars(jobs[0]).update(before)
 
 
+@contextlib.contextmanager
+def at(moment):
+    """The bot's own clock, for what has been going on for a while."""
+    real = discord.utils.utcnow
+    discord.utils.utcnow = lambda: moment
+    try:
+        yield
+    finally:
+        discord.utils.utcnow = real
+
+
+async def check_a_job_that_keeps_failing_withholds_the_signal(w):
+    """The jobs report their errors and go on, so being scheduled says nothing about their work."""
+    bot = types.SimpleNamespace(pg_pool=w.pool, guilds=[Guild(5020), Guild(5021)], dispatch=lambda *_: None)
+    cog, minute, start, fails = ServerCog(bot), datetime.timedelta(minutes=1), REAL_NOW(), set()
+    cog.jobs = ()       # started here, one run at a time
+
+    async def close(_bot):
+        if gc.current_guild_id() in fails:
+            raise RuntimeError("broken")
+
+    async def purge(_pool):
+        if "purge" in fails:
+            raise asyncpg.CannotConnectNowError("starting up")
+        return 0
+
+    async def catch_up():
+        if "catch up" in fails:
+            raise RuntimeError("broken")
+
+    cog.catch_up = catch_up
+    real = server_module.close_day, server_module.purge_departed_guilds
+    server_module.close_day, server_module.purge_departed_guilds = close, purge
+    runs = {"close_days": lambda: ServerCog.close_days.coro(cog), "purge_departed": lambda: ServerCog.purge_departed.coro(cog),
+            "settle_in": lambda: ServerCog.settle_in.coro(cog)}
+
+    async def run(name, after):
+        with at(start + after), printed() as out:
+            await runs[name]()
+        return out.getvalue()
+
+    async def signal(after):
+        with healthy(w) as jobs, at(start + after):
+            app.bot.get_cog("ServerCog").failing = cog.failing
+            for job in jobs:
+                job.next_iteration = start + after + HOUR
+            return await beat()
+
+    try:
+        # One server of two is enough: nobody else would notice that its days are never finished.
+        for name, broken in (("close_days", 5021), ("purge_departed", "purge"), ("settle_in", "catch up")):
+            fails.add(broken)
+            for minutes in (0, 30, 60):
+                assert "failed" in await run(name, minutes * minute)
+                assert_signal(await signal(minutes * minute), None)     # it may still pass by itself
+            await run(name, 90 * minute)
+            assert_signal(await signal(90 * minute), f"{name} has been failing since {start:%H:%M} UTC")
+            fails.clear()
+            assert "failed" not in await run(name, 95 * minute)
+            assert_signal(await signal(95 * minute), None)
+            # A new failure starts a new count: what was over doesn't add up.
+            fails.add(broken)
+            await run(name, 100 * minute)
+            assert_signal(await signal(155 * minute), None)
+            assert_signal(await signal(161 * minute), "has been failing since")
+            fails.clear()
+            await run(name, 165 * minute)
+        # No servers, or nothing to do, is not a failure.
+        bot.guilds = []
+        await run("close_days", 170 * minute)
+        assert_signal(await signal(300 * minute), None)
+    finally:
+        server_module.close_day, server_module.purge_departed_guilds = real
+
+
+async def check_an_outage_of_the_worldwide_results_raises_no_alarm(w):
+    """Somebody else's website. Everything works without it."""
+    async def unreachable():
+        raise OSError("the site is down")
+
+    cog, real = ServerCog(w.bot), worldwide.download
+    worldwide.download = unreachable
+    try:
+        for hours in range(0, 72, 24):
+            with at(REAL_NOW() + hours * HOUR), printed() as out:
+                await ServerCog.update_worldwide.coro(cog)
+            assert "No worldwide results today" in out.getvalue()
+    finally:
+        worldwide.download = real
+    assert not cog.failing
+    with healthy(w):
+        app.bot.get_cog("ServerCog").failing = cog.failing
+        assert_signal(await beat(), None)
+
+
 async def check_systemd_is_told_only_when_the_bot_works(w):
     """What ops/upgrade.sh takes as its success: see Type=notify in ops/crownle.service."""
     address = os.path.join(tempfile.mkdtemp(), "notify")
@@ -171,7 +266,7 @@ def healthy(w):
     """The bot as it is while everything works, except that its jobs are stand-ins."""
     jobs = [Job(n) for n in ("close_days", "purge_departed", "update_worldwide")]
     real = app.bot.get_cog
-    app.bot.get_cog = {"ServerCog": types.SimpleNamespace(jobs=jobs)}.get
+    app.bot.get_cog = {"ServerCog": types.SimpleNamespace(jobs=jobs, failing={})}.get
     app.bot.pg_pool, app.bot.connected = w.pool, True
     app.bot._connection.user = types.SimpleNamespace(id=1)
     try:
