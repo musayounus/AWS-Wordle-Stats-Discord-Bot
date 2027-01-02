@@ -8,7 +8,7 @@
     python -m db.recovery discard COPY                delete a quarantined copy
     python -m db.recovery upgrade [HOME_GUILD] [APPROVED]    see ops/upgrade.sh
     python -m db.recovery close COPIED                nothing is stored any more in what it copied
-    python -m db.recovery reopen                      after an upgrade that ended before the switch
+    python -m db.recovery reopen                      only through ops/upgrade.sh, which has the lock
 
 Nothing here changes what is in the live database. `close` makes it refuse changes, just before
 an upgrade gives it up, and `reopen` undoes that. A restore fills a new one, which carries a
@@ -442,6 +442,9 @@ async def upgrade(live, identity, home=None, approved=""):
             return name, (await marks(admin))[name].identity
 
 
+REFUSES = " BEGIN RAISE EXCEPTION 'an upgrade has replaced this database: it stores nothing any more'; END "
+
+
 async def close(live, identity, copied):
     """Let nothing be stored in the live database any more, if it is still what was copied.
 
@@ -465,8 +468,7 @@ async def close(live, identity, copied):
             if fingerprint(await state(conn)) != copied:
                 raise Failed(f"{live} has changed since it was copied")
             step("close")
-            await conn.execute("""CREATE FUNCTION public.crownle_closed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-                RAISE EXCEPTION 'an upgrade has replaced this database: it stores nothing any more'; END $$""")
+            await conn.execute(f"CREATE FUNCTION public.crownle_closed() RETURNS trigger LANGUAGE plpgsql AS $${REFUSES}$$")
             for table in tables:
                 await conn.execute(f"CREATE TRIGGER crownle_closed BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE "
                                    f"ON public.{table} EXECUTE FUNCTION public.crownle_closed()")
@@ -477,12 +479,21 @@ async def close(live, identity, copied):
 
 
 async def reopen(live, identity):
-    """Undo `close`. Does nothing to a database that is open."""
+    """Undo `close`, and nothing else. Does nothing to a database that is open."""
     conn = await connect(live)
     try:
         await checks.guard(conn, identity)
-        await conn.execute("SET lock_timeout = '10s'")
-        await conn.execute("DROP FUNCTION IF EXISTS public.crownle_closed() CASCADE")       # and its triggers
+        async with conn.transaction():
+            await conn.execute("SET LOCAL lock_timeout = '10s'")
+            ours = await conn.fetchrow("SELECT oid, prosrc FROM pg_proc WHERE oid = to_regprocedure('public.crownle_closed()')")
+            if not ours:
+                return
+            if ours["prosrc"] != REFUSES:
+                raise Failed(f"crownle_closed() in {live} is not what `close` makes, so it isn't ours to remove")
+            for (table,) in await conn.fetch("SELECT tgrelid::regclass::text FROM pg_trigger "
+                                             "WHERE tgfoid = $1 AND tgname = 'crownle_closed'", ours["oid"]):
+                await conn.execute(f"DROP TRIGGER crownle_closed ON {table}")
+            await conn.execute("DROP FUNCTION public.crownle_closed()")     # fails if anything else uses it
     finally:
         await conn.close()
 
@@ -512,6 +523,8 @@ async def main(command="status", *args):
     elif command == "close":
         await close(live, identity, *args)
     elif command == "reopen":
+        if os.environ.get("CROWNLE_UPGRADE") != "locked":
+            raise Failed("use `ops/upgrade.sh --reopen`: it makes sure that no upgrade is running")
         await reopen(live, identity)
     else:
         raise Failed(f"there is no command {command}")
