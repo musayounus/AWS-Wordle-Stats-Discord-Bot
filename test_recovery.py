@@ -825,6 +825,14 @@ async def check_only_the_approved_change_passes(p):
     for wrong in ("scores -1 +1", approved[:-1], approved.upper(), "yes"):
         with swapped(recovery, migrate=also(sam)):
             assert "not approved" in await refusal(recovery.upgrade(p.live, p.identity, None, wrong)), wrong
+    # A counter at 5 gives out 6 next, or 5 if that one wasn't used yet.
+    numbers = []
+    for used in ("true", "false"):
+        with swapped(recovery, migrate=also(f"SELECT setval('scores_id_seq', 5, {used})")):
+            numbers.append((await listed(p, recovery.upgrade(p.live, p.identity)))[1])
+    with swapped(recovery, migrate=also("SELECT setval('scores_id_seq', 5, false)")):
+        assert "not approved" in await refusal(recovery.upgrade(p.live, p.identity, None, numbers[0]))
+    assert numbers[0] != numbers[1]
     assert await p.copies() == []
     await p.untouched()
     # Results that arrive between looking and upgrading don't matter: they are not changed.
@@ -838,6 +846,7 @@ async def check_only_the_approved_change_passes(p):
 
 
 async def check_added_columns_and_tables_are_part_of_the_approval(p):
+    ids, last = "public.scores_id_seq", "last_value=1702, is_called=true"
     for sql, lines in (
         ("ALTER TABLE fails ADD note TEXT", []),                            # empty, so nothing was changed
         ("ALTER TABLE fails ADD note TEXT DEFAULT 'x'", ['fails column + note="x" in every row']),
@@ -847,7 +856,17 @@ async def check_added_columns_and_tables_are_part_of_the_approval(p):
         ("INSERT INTO puzzle_results VALUES (1, 'CIGAR', '{1,2,3,4,5,6}', 90, 5, 4.50)",
          ['puzzle_results + answer="CIGAR", average=4.50, guesses=[1, 2, 3, 4, 5, 6], players=5, solved=90, wordle_number=1']),
         ("UPDATE opt_outs SET opted_out_at = NOW()", None),
-        ("ALTER SEQUENCE scores_id_seq RESTART WITH 5", ["sequence public.scores_id_seq from 1702 to 5"]),
+        ("ALTER SEQUENCE scores_id_seq RESTART WITH 5", [f"sequence {ids} from {last} to last_value=5, is_called=false"]),
+        # The next number is 6 after the first of these, and 5 after the second.
+        ("SELECT setval('scores_id_seq', 5)", [f"sequence {ids} from {last} to last_value=5, is_called=true"]),
+        ("SELECT setval('scores_id_seq', 5, false)", [f"sequence {ids} from {last} to last_value=5, is_called=false"]),
+        ("SELECT setval('scores_id_seq', 1702, false)", [f"sequence {ids} from {last} to last_value=1702, is_called=false"]),
+        ("ALTER TABLE scores ALTER id DROP DEFAULT; DROP SEQUENCE scores_id_seq", [f"sequence {ids} removed, was {last}"]),
+        ("ALTER SEQUENCE scores_id_seq RENAME TO other",
+         [f"sequence public.other added with {last}", f"sequence {ids} removed, was {last}"]),
+        ("CREATE TABLE notes (id SERIAL)", []),                             # as empty as its table
+        ("CREATE SEQUENCE other; SELECT nextval('other')", ["sequence public.other added with last_value=1, is_called=true"]),
+        ("CREATE SEQUENCE other START 7", ["sequence public.other added with last_value=7, is_called=false"]),
     ):
         # The copy is thrown away again: these only ask what would be listed.
         conn = await backup.connect(p.live)
@@ -858,6 +877,7 @@ async def check_added_columns_and_tables_are_part_of_the_approval(p):
         found = recovery.changes(before, await recovery.rows(conn), await conn.fetchval("SELECT to_jsonb(NOW())::text"))
         found += recovery.moved(counters, await backup.sequences(conn))
         await attempt.rollback()
+        await conn.execute("SELECT setval('scores_id_seq', 1702)")          # a rollback doesn't undo setval
         await conn.close()
         if "half" in sql:
             assert len(found) == len(p.before[0]["scores"]) and sum("+ half=1 where" in f for f in found) == 1, found[:3]

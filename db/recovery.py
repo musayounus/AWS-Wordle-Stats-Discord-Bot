@@ -342,9 +342,24 @@ def changes(before, after, moment):
 
 
 def moved(before, after):
-    """The same for the counters that number new rows. One that is set back breaks the next result."""
-    return [f"sequence {name} from {before[name][0]} to {after[name][0]}"
-            for name in sorted(before.keys() & after.keys()) if before[name] != after[name]]
+    """The same for the counters that number new rows. One that is set back breaks the next result.
+
+    What comes next depends on both values: 6 after a 5 that is_called, otherwise 5 itself. A
+    new counter that is still at its beginning is left out, like a new table without rows.
+    """
+    def text(state):
+        return f"last_value={state[0]}, is_called={str(state[1]).lower()}"
+
+    found = []
+    for name in sorted(before | after):
+        was, now = before.get(name), after.get(name)
+        if now is None:
+            found.append(f"sequence {name} removed, was {text(was)}")
+        elif was is None and now != [1, False]:
+            found.append(f"sequence {name} added with {text(now)}")
+        elif was is not None and was != now:
+            found.append(f"sequence {name} from {text(was)} to {text(now)}")
+    return found
 
 
 def in_numbers(found):

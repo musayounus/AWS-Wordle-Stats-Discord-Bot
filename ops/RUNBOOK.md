@@ -87,10 +87,11 @@ means deciding to lose every result since the switch. No script does that.
 **Changes to the data.** If the migration changes anything that was there, it stops before that
 version is started, and says how many rows per table and where the list is. The list,
 `/var/backups/crownle/crownle-<time>.changes`, has one line for each row as it was and as it would
-be, with every value. It holds personal data: only `postgres` can read it, and it is deleted after
+be, with every value, and for each counter that numbers new rows, what it stood at and whether that
+number was used. It holds personal data: only `postgres` can read it, and it is deleted after
 14 days. Read every line. If each one is meant, run the upgrade again with the 64-character number
 it printed as the third argument. The number belongs to exactly those lines. Another player, value,
-column, server or migration gives another number, and the upgrade is refused again. Results that
+column, server, counter or migration gives another number, and the upgrade is refused again. Results that
 arrive in between are not changes and don't matter.
 
 After a good week, remove the previous version's folder by hand. Its database holds personal
