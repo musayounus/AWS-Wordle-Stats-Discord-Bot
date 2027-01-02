@@ -26,10 +26,13 @@ jobs:
       - name: Known defects, still to be fixed (not passes)
         if: ${{ !cancelled() }}
         run: bash testing/run.sh -- python known_defects.py
+  # Uses privileged containers, so it has to stay on a runner that GitHub throws away: see the script.
   upgrade:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Upgrading with real systemd, sudo and PostgreSQL
         run: bash testing/check_systemd.sh

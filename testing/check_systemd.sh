@@ -3,8 +3,17 @@
 # the way ops/RUNBOOK.md installs them. test_upgrade.py has every failure, with stand-ins for
 # these. This shows that the stand-ins tell the truth.
 #
-# Two containers without any network, side by side. systemd needs --privileged to run in one.
+# Two containers without any network, side by side. systemd needs --privileged to run in one. That
+# gives root in the container every capability and every device of the computer, without seccomp or
+# AppArmor: it could do anything to the computer that Docker runs on. Nothing in here tries to, the
+# containers get no folder, secret or network, and only files that Git tracks. But they don't
+# protect anything either. So this runs only where the computer itself is thrown away afterwards:
+# on GitHub's own runners, and not on a developer's computer, a server or a self-hosted runner.
 set -euo pipefail
+if [ "${GITHUB_ACTIONS:-}/${RUNNER_ENVIRONMENT:-}" != true/github-hosted ]; then
+    echo "Refusing to start privileged containers here: only on a runner that GitHub throws away afterwards."
+    exit 2
+fi
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 RUN=crownle-systemd-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')

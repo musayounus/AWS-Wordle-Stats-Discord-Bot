@@ -71,6 +71,13 @@ async def check_commands_to_systemd_that_go_wrong(m):
             while m.unit(NEW) == "activating":
                 time.sleep(0.1)
     assert await m.everything(database) == before
+    # Nor does a failure leave the old database locked, just before the switch: the old bot needs it.
+    (m.root / "bin/sync").write_text("#!/bin/bash\nexit 1\n")
+    (m.root / "bin/sync").chmod(0o755)
+    was = m.current()
+    status, out = m.upgrade("origin/main", CROWNLE_WAIT="40")
+    assert status == 1 and "running again" in out and m.current() == was and m.unit(NEW) == "active", out
+    (m.root / "bin/sync").unlink()
 
     # The first time there are two services, which makes it easier to end up with both.
     (m.app / "current").unlink()

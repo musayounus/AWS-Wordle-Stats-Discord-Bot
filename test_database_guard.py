@@ -9,6 +9,7 @@ import pathlib
 import secrets
 import subprocess
 import sys
+import tempfile
 
 import asyncpg
 
@@ -188,6 +189,21 @@ async def check_a_failed_creation_deletes_nothing():
                     pass
                 left = await names(dbs.admin)
                 assert name in left and "crownle_selftest_taken" not in left
+
+
+async def check_privileged_containers_only_on_a_runner_that_is_thrown_away():
+    with tempfile.TemporaryDirectory() as folder:
+        docker, used = pathlib.Path(folder, "docker"), pathlib.Path(folder, "used")
+        docker.write_text(f"#!/bin/sh\necho x >> {used}\nexit 1\n")
+        docker.chmod(0o755)
+        for settings in ({}, {"GITHUB_ACTIONS": "true"}, {"RUNNER_ENVIRONMENT": "github-hosted"},
+                         {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "self-hosted"},
+                         {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}):
+            done = subprocess.run(["bash", "testing/check_systemd.sh"], capture_output=True, text=True,
+                                  env={"PATH": f"{folder}:{os.environ['PATH']}", **settings})
+            allowed = len(settings) == 2 and "self-hosted" not in settings.values()
+            assert used.exists() == allowed and (done.returncode == 2) != allowed, (settings, done)
+            assert ("Refusing" in done.stdout) != allowed, settings
 
 
 if __name__ == "__main__":
