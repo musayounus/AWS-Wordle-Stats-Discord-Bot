@@ -80,7 +80,7 @@ Once the bot is stopped, Ctrl+C is ignored. It ends by itself within a few minut
 |---|---|---|
 | status 0, `done` | The new version is running and healthy | |
 | status 1, `Nothing has changed`, or a reason before `== build` | The bot was never stopped | |
-| status 1, `running again` | It failed before the point of no return. The old version is back, on its own database with everything that was in it | Read the reason above it. After `has changed since it was copied` or `somebody is connected`, find out who started or used it, and run the upgrade again: it takes the new results along |
+| status 1, `running again` | It failed before the point of no return. The old version is back, on its own database with everything that was in it | Read the reason above it. After `has changed since it was copied`, `somebody is connected` or a `timeout`, find out who started or used it, and run the upgrade again: it takes the new results along |
 | status 3, `live but not healthy` | It failed after the point of no return. **Don't start the old version** | See below |
 | status 4, `IT CAN'T STORE ANYTHING` | It failed before the point of no return, and the old database couldn't be opened again. The old version may be running, but every result is refused | Run `db.recovery reopen` as below. Then restart the service |
 | status 4, `IT DID NOT COME UP` | It failed before the point of no return, and the old version doesn't start either. **There may be no bot running** | `systemctl status` and the log of the service it names |

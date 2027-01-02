@@ -86,7 +86,8 @@ async def describe(conn, *snapshot):
     migrations = [r[0] for r in await conn.fetch("SELECT name FROM schema_migrations ORDER BY name")] \
         if "public.schema_migrations" in tables else []
     # Columns, constraints, indexes, policies, owners and permissions, in PostgreSQL's own words.
-    schema = [line for line in run("pg_dump", "-s", *snapshot, database["name"]).splitlines()
+    # With a limit, or it could wait behind somebody who waits for a lock of the program that runs it.
+    schema = [line for line in run("pg_dump", "-s", "--lock-wait-timeout=5s", *snapshot, database["name"]).splitlines()
               if line and not line.startswith(("--", "\\"))]
     return {"database": database, "migrations": migrations, "tables": tables, "schema": schema,
             # The bot's role is the one that owns the scores.

@@ -853,6 +853,25 @@ async def check_closing_the_old_database(p):
         await conn.close()
         assert "but this database is" in await refusal(recovery.close(p.live, "1/2", copied))
 
+        # Somebody's ALTER TABLE waits for us, and our own pg_dump for that one. PostgreSQL can't see
+        # that we wait for pg_dump, so nothing but a time limit ends it.
+        copied, before, real, altering = await copied_now(p), await whole(p.live), recovery.describe, []
+
+        async def describe(conn, *snapshot):
+            altering.append(subprocess.Popen(["psql", "-X", "-q", "-d", p.live, "-c", "SET lock_timeout = '20s'",
+                                              "-c", "ALTER TABLE scores ALTER username SET DEFAULT 'x'"]))
+            while not await p.admin.fetchval("SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"):
+                await asyncio.sleep(0.05)
+            return await real(conn, *snapshot)
+
+        with swapped(recovery, describe=describe):
+            assert "pg_dump failed" in await refusal(close())
+        assert altering[0].wait(30) == 0, "theirs went through, into the database that stays in use"
+        conn = await backup.connect(p.live)
+        await conn.execute("ALTER TABLE scores ALTER username DROP DEFAULT")
+        await conn.close()
+        assert await whole(p.live) == before
+
         # Being killed leaves it open or closed, never in between. `reopen` is right after both.
         copied, before = await copied_now(p), await whole(p.live)
         for target in ("lock", "close", "before the commit", "closed", ""):
